@@ -22,6 +22,15 @@ _tool_c() {
     "$image" "$@"
 }
 
+# A fully qualified image reference: a registry host, then a tag, a digest,
+# or both (`repo:tag@sha256:...`). The image cache looks images up this way.
+IMAGE_REF_RE='^[a-z0-9.-]+\.[a-z]{2,}(:[0-9]+)?/[^:@]+(:[^:@/]+(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64})$'
+
+# manifest_images FILE...: print the image of every `image:` line, unquoted.
+manifest_images() {
+  grep -hE '^\s*-?\s*image:' "$@" | sed -E 's/.*image:\s*"?([^"]+)"?\s*$/\1/'
+}
+
 talosctl_c() { _tool_c "ghcr.io/siderolabs/talosctl:$(version talos)" "$@"; }
 helm_c() { _tool_c "$(version tools.helm)" "$@"; }
 kustomize_c() { _tool_c "$(version tools.kustomize)" "$@"; }

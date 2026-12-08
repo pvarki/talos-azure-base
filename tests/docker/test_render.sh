@@ -34,12 +34,10 @@ assert_contains "$m" "kubelet-serving-cert-approver" "approver included"
 assert_not_contains "$m" "kubelet-insecure-tls" "kubelet is verified"
 
 # every image reference carries a registry and a tag, a digest, or both
-qualified='^[a-z0-9.-]+\.[a-z]{2,}(:[0-9]+)?/[^:@]+(:[^:@/]+(@sha256:[a-f0-9]{64})?|@sha256:[a-f0-9]{64})$'
 for ref in docker.io/library/busybox busybox:1.37 docker.io/library/busybox@sha256:abc; do
-  ! grep -qE "$qualified" <<<"$ref" || fail "image check accepts [$ref]"
+  ! grep -qE "$IMAGE_REF_RE" <<<"$ref" || fail "image check accepts [$ref]"
 done
-bad=$(grep -hE '^\s*-?\s*image:' $M/*.yaml | sed -E 's/.*image:\s*"?([^"]+)"?\s*$/\1/' \
-      | grep -vE "$qualified" || true)
+bad=$(manifest_images $M/*.yaml | grep -vE "$IMAGE_REF_RE" || true)
 assert_eq "" "$bad" "unqualified image references"
 
 # a hand edit is caught

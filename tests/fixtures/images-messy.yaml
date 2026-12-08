@@ -1,0 +1,5 @@
+# a comment line
+images:
+
+  - "docker.io/library/nginx:1.29-alpine"
+  - docker.io/library/nginx:1.29-alpine
