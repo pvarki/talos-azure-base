@@ -9,6 +9,9 @@
 # ~/.docker). The file is mounted read-only into the cache-create container
 # and never copied. Credential helpers cannot run in that container, so a
 # config using `credsStore` or `credHelpers` is rejected before any pull.
+#
+# BUILD_OUT replaces _out/ as the output directory (the tests use it). It must
+# be inside the repository, the only directory the tool containers see.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -36,7 +39,7 @@ EOF
   TOOL_RUN_ARGS=(-v "$docker_config:/docker-config/config.json:ro" -e DOCKER_CONFIG=/docker-config)
 fi
 
-out=$REPO_ROOT/_out
+out=${BUILD_OUT:-$REPO_ROOT/_out}
 cache=$out/image-cache.oci
 imager_out=$out/imager
 mkdir -p "$out"
