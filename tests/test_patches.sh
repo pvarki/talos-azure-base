@@ -1,6 +1,7 @@
-source "$(dirname "$0")/../lib.sh"; source scripts/lib.sh
+source "$(dirname "$0")/lib.sh"
 # The module's static patches plus the add-on manifests, as the module renders
-# them, must be a valid Talos config for the pinned talosctl.
+# them, must be a valid Talos config for the pinned talosctl (on PATH: the Nix
+# check and the dev shell both provide it).
 P=modules/talos-single-node
 T=_out/tmp/test_patches
 rm -rf "$T"; mkdir -p "$T"
@@ -17,11 +18,11 @@ printf 'machine:\n  certSANs:\n  - test.example\n  - 203.0.113.10\n' >"$T/cert-s
 printf 'apiVersion: v1alpha1\nkind: KubeAPIServerConfig\ncertExtraSANs:\n- test.example\n- 203.0.113.10\n' \
   >"$T/cert-sans-apiserver.yaml"
 args+=(--config-patch "@$T/cert-sans-machine.yaml" --config-patch "@$T/cert-sans-apiserver.yaml")
-talosctl_c gen config test https://test.example:6443 --output-types controlplane \
-  --kubernetes-version "$(version kubernetes)" --with-docs=false --with-examples=false \
+talosctl gen config test https://test.example:6443 --output-types controlplane \
+  --kubernetes-version "$(jq -er .kubernetes versions.json)" --with-docs=false --with-examples=false \
   --output "$T/cp.yaml" "${args[@]}" >"$T/log" 2>&1 ||
   { cat "$T/log" >&2; fail "patches rejected by talosctl gen config"; }
-talosctl_c validate --config "$T/cp.yaml" --mode cloud >"$T/log" 2>&1 ||
+talosctl validate --config "$T/cp.yaml" --mode cloud >"$T/log" 2>&1 ||
   { cat "$T/log" >&2; fail "config invalid for cloud mode"; }
 
 # doc KIND: print the documents of that kind from the rendered config

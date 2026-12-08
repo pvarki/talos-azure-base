@@ -1,27 +1,12 @@
 source "$(dirname "$0")/lib.sh"
-source scripts/lib.sh
 
 T=_out/tmp/test_publish
-VHD=_out/azure-amd64.vhd
-# A real build may sit at $VHD (12 GB, sparse). Move it aside on the same
-# filesystem and put it back on exit, even when the test is interrupted.
-BACKUP=$VHD.test-publish-backup
-[[ ! -e "$BACKUP" ]] || fail "$BACKUP exists, left by an earlier run: restore it to $VHD first"
 rm -rf "$T"
 mkdir -p "$T"
-moved=
-if [[ -e "$VHD" ]]; then
-  mv "$VHD" "$BACKUP"
-  moved=1
-fi
-restore() {
-  rm -rf "$T"
-  rm -f "$VHD"
-  if [[ -n "$moved" ]]; then mv "$BACKUP" "$VHD"; fi
-}
-trap restore EXIT
+trap 'rm -rf "$T"' EXIT
 
 # The fixture recipe of test_check_vhd.sh: a fixed VHD with an IMAGECACHE partition.
+VHD=$T/azure-amd64.vhd
 truncate -s 64MiB "$T/good.raw"
 printf 'label: gpt\nsize=8MiB, name=IMAGECACHE\n' | sfdisk --quiet "$T/good.raw" >/dev/null
 qemu-img convert -f raw -O vpc -o "subformat=fixed,force_size=on" "$T/good.raw" "$VHD"
@@ -35,8 +20,8 @@ AZ_ENV=(
   AZURE_LOCATION=westeurope
 )
 
-V=$(version image_version)
-out=$(env "${AZ_ENV[@]}" scripts/publish.sh --dry-run "v$V" 2>/dev/null) || fail "valid publish rejected"
+V=$(jq -er .image_version versions.json)
+out=$(env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run "v$V" 2>/dev/null) || fail "valid publish rejected"
 assert_contains "$out" "--blob-type PageBlob" "uploads a page blob"
 assert_contains "$out" "talos-azure-base-$V.vhd" "blob named after the version"
 assert_contains "$out" "az sig image-version create" "creates the gallery version"
@@ -54,49 +39,52 @@ assert_eq "az sig image-version list
 env AZCOPY_AUTO_LOGIN_TYPE=AZCLI azcopy copy
 az sig image-version create" "$order" "commands run in order"
 
-out=$(env "${AZ_ENV[@]}" scripts/publish.sh --dry-run "$V" 2>/dev/null) || fail "version without v rejected"
+out=$(env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run "$V" 2>/dev/null) || fail "version without v rejected"
 assert_contains "$out" "--gallery-image-version $V" "bare version accepted"
 
 # review focus 2
-assert_fails "tag disagrees with versions.json" env "${AZ_ENV[@]}" scripts/publish.sh --dry-run v9.9.9
+assert_fails "tag disagrees with versions.json" env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run v9.9.9
 assert_contains "$OUTPUT" "versions.json" "says where the mismatch is"
 assert_not_contains "$OUTPUT" "azcopy" "nothing is uploaded on a mismatch"
-assert_fails "not three numbers" env "${AZ_ENV[@]}" scripts/publish.sh --dry-run v1.2
+assert_fails "not three numbers" env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run v1.2
 assert_contains "$OUTPUT" "v1.2" "names the bad version"
-assert_fails "no version" env "${AZ_ENV[@]}" scripts/publish.sh --dry-run
+assert_fails "no version" env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run
 # Only AZURE_GALLERY_NAME is missing. env takes -u only before assignments,
 # so a second env removes it from the full set.
-assert_fails "missing env" env "${AZ_ENV[@]}" env -u AZURE_GALLERY_NAME scripts/publish.sh --dry-run "v$V"
+assert_fails "missing env" env "${AZ_ENV[@]}" env -u AZURE_GALLERY_NAME scripts/publish.sh --vhd "$VHD" --dry-run "v$V"
 assert_contains "$OUTPUT" "AZURE_GALLERY_NAME" "names the missing variable"
 assert_not_contains "$OUTPUT" "azcopy" "nothing is uploaded without the environment"
 assert_fails "two missing" env "${AZ_ENV[@]}" env -u AZURE_GALLERY_NAME -u AZURE_LOCATION \
-  scripts/publish.sh --dry-run "v$V"
+  scripts/publish.sh --vhd "$VHD" --dry-run "v$V"
 assert_contains "$OUTPUT" "AZURE_GALLERY_NAME" "names the first missing variable"
 assert_contains "$OUTPUT" "AZURE_LOCATION" "names every missing variable"
 rm "$VHD"
-assert_fails "no VHD" env "${AZ_ENV[@]}" scripts/publish.sh --dry-run "v$V"
+assert_fails "no VHD" env "${AZ_ENV[@]}" scripts/publish.sh --vhd "$VHD" --dry-run "v$V"
 assert_contains "$OUTPUT" "$VHD" "names the missing VHD"
 assert_not_contains "$OUTPUT" "azcopy" "nothing is uploaded without a VHD"
 
-# make passes VERSION to the script as one argument, never as shell syntax.
+# A version that is not a plain version is rejected before anything runs.
 # az and azcopy resolve to stubs that fail loudly, so nothing reaches Azure.
 mkdir -p "$T/bin"
 for tool in az azcopy; do
   printf '#!/bin/sh\necho "STUB %s CALLED" >&2\nexit 99\n' "$tool" >"$T/bin/$tool"
   chmod +x "$T/bin/$tool"
 done
-assert_fails "injected version rejected" env "${AZ_ENV[@]}" PATH="$PWD/$T/bin:$PATH" \
-  make -s publish VERSION='0.0.0; echo INJECTED'
+qemu-img convert -f raw -O vpc -o "subformat=fixed,force_size=on" "$T/good.raw" "$VHD"
+assert_fails "malformed version rejected" env "${AZ_ENV[@]}" PATH="$PWD/$T/bin:$PATH" \
+  scripts/publish.sh --vhd "$VHD" '0.0.0; echo INJECTED'
 ! grep -qx INJECTED <<<"$OUTPUT" || fail "injected command ran: [$OUTPUT]"
 assert_not_contains "$OUTPUT" "STUB" "no az or azcopy call"
 assert_contains "$OUTPUT" "is not three numbers" "rejected as a malformed version"
+assert_fails "no --vhd" env "${AZ_ENV[@]}" PATH="$PWD/$T/bin:$PATH" scripts/publish.sh "v$V"
+assert_contains "$OUTPUT" "--vhd FILE" "says how to pass the VHD"
+assert_not_contains "$OUTPUT" "STUB" "no az or azcopy call without a VHD"
 
 # The real-run decision, against stubs. az and azcopy resolve to stubs in
 # $T/stub that only log their arguments; nothing else is on PATH ahead of
 # them and they call nothing, so no run can reach Azure. The stub az answers
 # `sig image-version list` with $STUB_LIST_OUT and exit code $STUB_LIST_RC,
 # accepts `sig image-version create`, and fails on anything else.
-qemu-img convert -f raw -O vpc -o "subformat=fixed,force_size=on" "$T/good.raw" "$VHD"
 STUB=$PWD/$T/stub
 mkdir -p "$STUB"
 cat >"$STUB/az" <<'STUB_EOF'
@@ -120,7 +108,7 @@ stub_publish() {
   rm -f "$LOG"
   touch "$LOG"
   env "${AZ_ENV[@]}" PATH="$STUB:$PATH" STUB_LOG="$PWD/$LOG" STUB_LIST_OUT="$1" STUB_LIST_RC="$2" \
-    scripts/publish.sh "v$V"
+    scripts/publish.sh --vhd "$VHD" "v$V"
 }
 
 assert_fails "existing version stops the run" stub_publish 1 0

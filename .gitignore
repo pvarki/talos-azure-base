@@ -2,3 +2,5 @@ _out/
 .terraform/
 *.tfstate*
 .superpowers/
+result
+result-*

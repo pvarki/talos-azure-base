@@ -1,4 +1,0 @@
-# Container images baked into the base image.
-# Write each reference exactly as the workload does, with registry and tag.
-images:
-  - docker.io/library/nginx:1.29-alpine

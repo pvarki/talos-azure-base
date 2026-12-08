@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Usage: scripts/publish.sh [--dry-run] VERSION
-# Publishes _out/azure-amd64.vhd as gallery image version VERSION (a leading
-# `v` is dropped, so a git tag can be passed as is). VERSION must be three
-# numbers and equal image_version in versions.json.
+# Usage: scripts/publish.sh [--dry-run] --vhd FILE VERSION
+# Publishes the VHD at FILE as gallery image version VERSION (a leading `v` is
+# dropped, so a git tag can be passed as is). VERSION must be three numbers
+# and equal image_version in versions.json. `nix run .#publish` runs this
+# with the image it has just built.
 #
 # Uploads the VHD as page blob talos-azure-base-<version>.vhd, then creates
 # the gallery image version from that blob, replicated to $AZURE_LOCATION
@@ -15,27 +16,31 @@
 # --dry-run prints each az/azcopy command on stdout instead of running it,
 # and treats the version as not yet existing, so it makes no network call.
 set -euo pipefail
-source "$(dirname "$0")/lib.sh"
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 dry_run=
 tag=
+vhd=
 while (($#)); do
   case $1 in
     --dry-run) dry_run=1; shift ;;
+    --vhd)
+      (($# >= 2)) || { echo "--vhd needs a file" >&2; exit 2; }
+      vhd=$2; shift 2 ;;
     -*) echo "unknown argument [$1]" >&2; exit 2 ;;
     *)
       [[ -z "$tag" ]] || { echo "unexpected argument [$1]" >&2; exit 2; }
       tag=$1; shift ;;
   esac
 done
-[[ -n "$tag" ]] || { echo "usage: $0 [--dry-run] VERSION" >&2; exit 2; }
+[[ -n "$tag" && -n "$vhd" ]] || { echo "usage: $0 [--dry-run] --vhd FILE VERSION" >&2; exit 2; }
 
 ver=${tag#v}
 if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "version [$tag] is not three numbers (X.Y.Z or vX.Y.Z)" >&2
   exit 1
 fi
-expected=$(version image_version)
+expected=$(jq -er .image_version "$REPO_ROOT/versions.json")
 if [[ "$ver" != "$expected" ]]; then
   echo "version [$tag] does not match image_version [$expected] in versions.json" >&2
   exit 1
@@ -51,9 +56,8 @@ if ((${#missing[@]})); then
   exit 1
 fi
 
-vhd=_out/azure-amd64.vhd
-if ! "$REPO_ROOT/scripts/check-vhd.sh" "$REPO_ROOT/$vhd" >/dev/null; then
-  echo "$vhd is not ready to publish; run make build" >&2
+if ! bash "$REPO_ROOT/scripts/check-vhd.sh" "$vhd" >/dev/null; then
+  echo "$vhd is not ready to publish; build it with: nix build .#vhd" >&2
   exit 1
 fi
 
@@ -100,7 +104,7 @@ if version_exists; then
 fi
 
 echo "==> uploading $vhd to $blob_url" >&2
-run env AZCOPY_AUTO_LOGIN_TYPE=AZCLI azcopy copy "$REPO_ROOT/$vhd" "$blob_url" --blob-type PageBlob
+run env AZCOPY_AUTO_LOGIN_TYPE=AZCLI azcopy copy "$vhd" "$blob_url" --blob-type PageBlob
 
 echo "==> creating gallery image version $ver" >&2
 run az sig image-version create "${gallery[@]}" --gallery-image-version "$ver" \
