@@ -10,7 +10,8 @@ version() {
 }
 
 # _tool_c IMAGE ARGS...: run IMAGE with the repo mounted at its own path,
-# as the caller's uid, with a writable /tmp as HOME.
+# as the caller's uid, with a writable /tmp as HOME. Extra `docker run`
+# arguments (e.g. a read-only mount) can be set in the TOOL_RUN_ARGS array.
 _tool_c() {
   local image=$1 workdir=$PWD
   shift
@@ -19,6 +20,7 @@ _tool_c() {
     --user "$(id -u):$(id -g)" \
     --tmpfs /tmp -e HOME=/tmp \
     -v "$REPO_ROOT:$REPO_ROOT" -w "$workdir" \
+    ${TOOL_RUN_ARGS[@]+"${TOOL_RUN_ARGS[@]}"} \
     "$image" "$@"
 }
 

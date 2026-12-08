@@ -1,4 +1,4 @@
-.PHONY: test test-docker render
+.PHONY: test test-docker render build
 
 test:
 	@tests/run.sh
@@ -8,3 +8,6 @@ test-docker:
 
 render:
 	@scripts/render-manifests.sh
+
+build:
+	@scripts/build.sh
