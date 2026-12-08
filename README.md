@@ -71,11 +71,12 @@ kube-proxy, which this cluster does not run) and the add-on images from the
 manifests in `modules/talos-single-node/manifests/`. `scripts/image-list.sh`
 prints the assembled list.
 
-Pull-request CI builds a fixed public test list
-(`tests/fixtures/images-build.yaml`), not `images.yaml`. The real list is built
-only by the publish workflow, so a bad new entry in `images.yaml` shows up when
-you publish. To check it before tagging, run `scripts/image-list.sh` (checks
-the references; needs Docker) or `make build` (pulls them).
+Pull-request CI checks the format of every reference in `images.yaml`
+(registry host, tag or digest) through `make test`, but it builds a fixed
+public test list (`tests/fixtures/images-build.yaml`), not `images.yaml`. The
+real list is pulled only by the publish workflow, so an image that does not
+exist or needs credentials CI lacks shows up when you publish. To check that
+before tagging, run `make build` (pulls them).
 
 ### Private registries
 
@@ -97,6 +98,7 @@ auth=$(printf '%s' '<user>:<token>' | base64 -w0)
 cat > ~/.docker-build/config.json <<EOF
 {"auths": {"registry.example.com": {"auth": "$auth"}}}
 EOF
+chmod 600 ~/.docker-build/config.json  # it holds a token
 DOCKER_CONFIG=~/.docker-build make build
 ```
 
@@ -148,7 +150,7 @@ again to the peak while it runs; that has not been re-measured at full size.
 Docker's storage for the tool images comes on top. Staging on disk keeps
 memory use small (47 MiB peak on the default list). CI removes a fixed set of
 preinstalled directories from the runner, then fails early if less than 30 GB
-is free.
+is free for a publish, or 15 GB for the pull-request build of the test list.
 
 Other targets:
 
@@ -470,11 +472,10 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   `Publish` step.
 - [ ] **The "already exists" check works.** On the first run, the log of the
   `Publish` step continues past the check to `==> uploading`. That means
-  `az sig image-version show` reported `ResourceNotFound` and the script
-  recognised it. If it stops with `cannot tell whether gallery image
-  version ... exists`, az's not-found error has a different form; the
-  script failed closed, and `version_exists` in `scripts/publish.sh` needs
-  the right string.
+  `az sig image-version list` ran and counted no version of that name. If it
+  stops with `cannot tell whether gallery image version ... exists`, the
+  list itself failed; az's message above it says why (for example a wrong
+  gallery or definition name in the environment variables).
 - [ ] **`azcopy` uploads the sparse VHD efficiently.** In the `Publish` step
   log, the `azcopy copy` summary shows the transfer completed, and the
   upload time is in line with the non-zero data (the cache plus a few
@@ -511,6 +512,9 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   ran Terraform. If apply hangs or fails at `data.talos_cluster_health`,
   set `wait_for_health = false` in the module call, apply again, and record
   that the health check cannot run from where Terraform runs.
+  If apply hangs before that, or the node never answers on the Talos API,
+  read the serial log (the example turns on boot diagnostics; Talos has no
+  SSH): `az vm boot-diagnostics get-boot-log -g <rg> -n <name>`.
 - [ ] **The VM is Gen2.**
   `az vm get-instance-view -g <rg> -n <name> --query instanceView.hyperVGeneration -o tsv`.
   Pass: `V2`.

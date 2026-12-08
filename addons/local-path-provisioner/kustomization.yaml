@@ -38,6 +38,9 @@ patches:
       labels:
         pod-security.kubernetes.io/enforce: privileged
 # Upstream's helper pod image has no tag. Pin it so the image cache can serve it.
+# This replaces upstream's whole helperPod.yaml, not just the image: whenever
+# local_path_provisioner is bumped in versions.json, re-sync it with upstream's
+# helperPod.yaml (in its deploy/ manifests) at the new tag.
 - patch: |-
     kind: ConfigMap
     apiVersion: v1

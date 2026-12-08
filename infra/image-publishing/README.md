@@ -48,13 +48,23 @@ subscription. Sharing the gallery across tenants is out of scope.
 
 1. Log in with `az login` as someone who can create role assignments in the
    subscription (Owner, or Contributor plus User Access Administrator).
-2. Create `terraform.tfvars` with the variables above, then run
+2. Check that `az account show` names the subscription you intend, then
+   name it for the `azurerm` provider, which needs it explicitly:
+
+   ```sh
+   export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+   ```
+
+3. Create `terraform.tfvars` with the variables above, then run
    `terraform init` and `terraform apply` (or the same with `tofu`). The
-   state is local; keep it somewhere safe.
-3. In the GitHub repository, create an environment named after
+   state is local; keep it somewhere safe. Write `github_repository` with
+   the repository's exact casing on GitHub: the federated credential's
+   subject is matched case-sensitively, so `MyOrg/repo` and `myorg/repo` are
+   different and a wrong case makes the Azure login fail.
+4. In the GitHub repository, create an environment named after
    `github_environment` (`publish` by default). The federated credential only
    trusts jobs that run in that environment.
-4. Copy the outputs into that environment's variables:
+5. Copy the outputs into that environment's variables:
 
    | Terraform output | GitHub environment variable |
    |---|---|
