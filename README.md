@@ -23,6 +23,8 @@ Talos terms used below:
   serves it locally instead of pulling it from the registry.
 - **Bootstrap**: the one-time call that starts etcd and the Kubernetes control
   plane on a configured node. The module makes it for you.
+- **`registryd`**: the Talos service that serves images from the image
+  cache. Its log (`talosctl logs registryd`) shows cache hits and misses.
 - **`talosctl`**: the Talos CLI. Install the version in `versions.json`
   (`talos`) to run the checks in section 11.
 
@@ -84,15 +86,22 @@ pulls the images, and never copies it. Nothing from it ends up in the image.
 The file must hold plain `auths` entries. A config that uses a credential
 helper (`credsStore` or `credHelpers`, which Docker Desktop sets by default) is
 rejected, because the build container cannot run the helper. Locally, point
-`DOCKER_CONFIG` at a separate directory:
+`DOCKER_CONFIG` at a separate directory and write the `auths` entry by hand.
+Do not use `docker login` for this: on Linux it writes `credsStore` whenever a
+`docker-credential-*` binary is on `PATH`, even into a fresh directory, and the
+build then rejects the config.
 
 ```sh
 mkdir -p ~/.docker-build
-DOCKER_CONFIG=~/.docker-build docker login registry.example.com   # needs no helper configured there
+auth=$(printf '%s' '<user>:<token>' | base64 -w0)
+cat > ~/.docker-build/config.json <<EOF
+{"auths": {"registry.example.com": {"auth": "$auth"}}}
+EOF
 DOCKER_CONFIG=~/.docker-build make build
 ```
 
-For images that are all public, an empty directory works.
+Add one entry under `auths` per registry. For images that are all public, an
+empty directory works.
 
 In CI, add one `docker/login-action` step per registry to
 `.github/workflows/publish.yml`, before `make build`. There is a commented
@@ -137,8 +146,9 @@ The full-size figures were measured before the cache was staged on disk. The
 cache build now stages under `_out/tmp/`, which adds roughly the cache size
 again to the peak while it runs; that has not been re-measured at full size.
 Docker's storage for the tool images comes on top. Staging on disk keeps
-memory use small (47 MiB peak on the default list). CI frees space on the
-runner until at least 30 GB is available and fails early otherwise.
+memory use small (47 MiB peak on the default list). CI removes a fixed set of
+preinstalled directories from the runner, then fails early if less than 30 GB
+is free.
 
 Other targets:
 
@@ -214,8 +224,12 @@ secret). `infra/image-publishing` creates them. Apply it once, by hand:
    the definition.
 3. Set `github_repository` to `org/repo` with the repository's exact casing.
    The federated credential matches it exactly.
-4. `terraform init && terraform apply` in that directory, logged in with
-   `az login` as someone who can create role assignments.
+4. Log in with `az login` as someone who can create role assignments.
+   Check `az account show` names the subscription you intend, then name it for
+   the `azurerm` provider, which needs the subscription given explicitly; this
+   also makes sure the apply lands where you expect:
+   `export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)`.
+   Then run `terraform init && terraform apply` in that directory.
 5. In GitHub, create an environment named `publish` and copy the Terraform
    outputs into its variables. The table mapping each output to its variable
    is in the infra README.
@@ -313,14 +327,14 @@ Outputs:
 | Name | Sensitive | Description |
 |---|---|---|
 | `custom_data` | yes | Base machine config, base64-encoded, for `azurerm_linux_virtual_machine.custom_data`. |
-| `kubeconfig` | yes | Admin kubeconfig, returned after the health check. |
+| `kubeconfig` | yes | Admin kubeconfig. Returned after the health check when `wait_for_health` is `true`; otherwise as soon as it is fetched. |
 | `talosconfig` | yes | `talosctl` client config for the node. |
 | `image_version` | no | Gallery image version that matches this module ref. |
 
 Pick the VM's image as `<gallery_image_definition_id>/versions/${module.talos.image_version}`.
-Azure also accepts the image definition ID with no version, which means the
-gallery's latest version, but then nothing guarantees the image's cache
-matches the module's add-ons.
+Azure documents the image definition ID with no version as meaning the
+gallery's latest version. That form is untested here (section 11), and with it
+nothing guarantees the image's cache matches the module's add-ons.
 
 **Ports.** The pipeline runner must reach the VM on TCP 50000 (Talos API) and
 TCP 6443 (Kubernetes API). Both require the cluster's client certificates
@@ -430,6 +444,10 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
 ### One-time setup
 
 - [ ] **`infra/image-publishing` applies.**
+  Check `az account show` names the intended subscription, then
+  `export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)` (the
+  `azurerm` provider needs the subscription named explicitly, and this makes
+  sure the apply lands in the one you intend), then
   `cd infra/image-publishing && terraform init && terraform apply`.
   Pass: apply completes and `terraform output` lists `client_id`,
   `tenant_id`, `subscription_id`, `resource_group_name`,
@@ -480,7 +498,10 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
 - [ ] **The example applies and the module completes.** In
   `examples/azure-vm`, with `terraform.tfvars` setting `location`,
   `resource_group_name`, `name`, `admin_cidr` and
-  `gallery_image_definition_id`:
+  `gallery_image_definition_id`, check `az account show` names the intended
+  subscription, then
+  `export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)` (the
+  `azurerm` provider needs it named explicitly) and
   `terraform init && terraform apply`.
   Pass: apply completes with no error. This covers: the VM boots as Gen2
   from the gallery image with `provision_vm_agent = false` and admin user
@@ -491,7 +512,7 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   set `wait_for_health = false` in the module call, apply again, and record
   that the health check cannot run from where Terraform runs.
 - [ ] **The VM is Gen2.**
-  `az vm get-instance-view -g <rg> -n <name> --query hyperVGeneration -o tsv`.
+  `az vm get-instance-view -g <rg> -n <name> --query instanceView.hyperVGeneration -o tsv`.
   Pass: `V2`.
 - [ ] **The clients work.**
   `terraform output -raw kubeconfig > kubeconfig && terraform output -raw talosconfig > talosconfig && export KUBECONFIG=$PWD/kubeconfig TALOSCONFIG=$PWD/talosconfig`,
