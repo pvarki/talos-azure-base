@@ -75,3 +75,16 @@ rm "$VHD"
 assert_fails "no VHD" env "${AZ_ENV[@]}" scripts/publish.sh --dry-run "v$V"
 assert_contains "$OUTPUT" "$VHD" "names the missing VHD"
 assert_not_contains "$OUTPUT" "azcopy" "nothing is uploaded without a VHD"
+
+# make passes VERSION to the script as one argument, never as shell syntax.
+# az and azcopy resolve to stubs that fail loudly, so nothing reaches Azure.
+mkdir -p "$T/bin"
+for tool in az azcopy; do
+  printf '#!/bin/sh\necho "STUB %s CALLED" >&2\nexit 99\n' "$tool" >"$T/bin/$tool"
+  chmod +x "$T/bin/$tool"
+done
+assert_fails "injected version rejected" env "${AZ_ENV[@]}" PATH="$PWD/$T/bin:$PATH" \
+  make -s publish VERSION='0.0.0; echo INJECTED'
+! grep -qx INJECTED <<<"$OUTPUT" || fail "injected command ran: [$OUTPUT]"
+assert_not_contains "$OUTPUT" "STUB" "no az or azcopy call"
+assert_contains "$OUTPUT" "is not three numbers" "rejected as a malformed version"

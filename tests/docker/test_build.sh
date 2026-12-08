@@ -7,7 +7,8 @@ mkdir -p "$T/dockercfg"
 trap 'rm -rf "$T"' EXIT
 export DOCKER_CONFIG=$PWD/$T/dockercfg
 
-scripts/build.sh || fail "build failed"
+# A fixed public list, not images.yaml, which may name private images.
+scripts/build.sh --images tests/fixtures/images-build.yaml || fail "build failed"
 scripts/check-vhd.sh _out/azure-amd64.vhd || fail "VHD check failed"
 assert_contains "$(cat _out/images.txt)" "docker.io/library/nginx:1.29-alpine" "list recorded"
 [[ ! -e _out/image-cache.oci && ! -e _out/azure-amd64.vhd.zst ]] || fail "intermediates left behind"

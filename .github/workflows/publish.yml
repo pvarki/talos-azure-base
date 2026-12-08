@@ -13,8 +13,10 @@ on:
         required: true
         type: string
 
+# One group for every run, so a tag push and a manual run of the same version
+# queue rather than publish at the same time.
 concurrency:
-  group: publish-${{ github.ref }}
+  group: publish
   cancel-in-progress: false
 
 jobs:
@@ -35,6 +37,8 @@ jobs:
       AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # A full-size build needs about 20 GB in _out/ plus Docker's storage for
       # the tool images; a fresh runner has about 14 GB free.
       - name: Free disk space

@@ -13,8 +13,10 @@ build:
 	@scripts/build.sh
 
 # make publish VERSION=vX.Y.Z
+# The recipe reads VERSION from its environment (make exports command-line
+# variables), so the value is never parsed as shell syntax.
 publish:
-	@scripts/publish.sh $(VERSION)
+	@scripts/publish.sh "$$VERSION"
 
 # Terraform checks, run with terraform and again with tofu. The committed lock
 # files hold both registries' entries, and each tool's init rewrites them to its

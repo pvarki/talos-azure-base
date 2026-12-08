@@ -48,7 +48,7 @@ mv "$out/images.txt.new" "$out/images.txt"
 echo "    $(wc -l <"$out/images.txt") images" >&2
 
 echo "==> building the image cache" >&2
-talosctl_c images cache-create --image-cache-path "$cache" --images=- <"$out/images.txt"
+image_cache_create "$cache" <"$out/images.txt"
 
 # The imager runs as root and writes root-owned files; hand them back to the
 # caller with a container rather than sudo, whether or not it succeeded.

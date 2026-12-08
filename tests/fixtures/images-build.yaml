@@ -1,0 +1,4 @@
+# The Docker build test's image list: one public image, so the test needs no
+# registry credentials whatever images.yaml lists.
+images:
+  - docker.io/library/nginx:1.29-alpine
