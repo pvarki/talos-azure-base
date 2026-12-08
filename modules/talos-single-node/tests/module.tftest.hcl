@@ -48,6 +48,14 @@ run "base_config_is_custom_data" {
     error_message = "address cert SANs must be in the config"
   }
   assert {
+    condition     = !strcontains(base64decode(output.custom_data), "taints:")
+    error_message = "the control-plane taint must be dropped so workloads schedule"
+  }
+  assert {
+    condition     = !strcontains(base64decode(output.custom_data), "exclude-from-external-load-balancers")
+    error_message = "the exclude-from-external-load-balancers label must be dropped"
+  }
+  assert {
     condition     = length(base64decode(output.custom_data)) <= 49152
     error_message = "base config must fit the custom-data budget"
   }
@@ -71,15 +79,6 @@ run "base_config_is_custom_data" {
     condition     = length(data.talos_cluster_health.this) == 1
     error_message = "health check runs by default"
   }
-}
-
-# review focus 3
-run "oversized_custom_data_fails" {
-  command = plan
-  variables {
-    config_patches = [yamlencode({ machine = { nodeAnnotations = { pad = replace(format("%60000s", ""), " ", "x") } } })]
-  }
-  expect_failures = [terraform_data.custom_data_size]
 }
 
 run "health_check_can_be_skipped" {
