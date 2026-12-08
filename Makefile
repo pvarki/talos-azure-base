@@ -1,4 +1,4 @@
-.PHONY: test test-docker test-tf render build
+.PHONY: test test-docker test-tf render build publish
 
 test:
 	@tests/run.sh
@@ -11,6 +11,10 @@ render:
 
 build:
 	@scripts/build.sh
+
+# make publish VERSION=vX.Y.Z
+publish:
+	@scripts/publish.sh $(VERSION)
 
 # Terraform checks, run with terraform and again with tofu. The committed lock
 # files hold both registries' entries, and each tool's init rewrites them to its
