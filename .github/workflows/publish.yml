@@ -1,0 +1,91 @@
+name: publish
+
+# Builds the image and publishes it as gallery image version X.Y.Z, from a
+# vX.Y.Z tag or a manual run. scripts/publish.sh refuses a version that does
+# not equal image_version in versions.json, before uploading anything.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, vX.Y.Z or X.Y.Z; must equal image_version in versions.json
+        required: true
+        type: string
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # The federated credential trusts only jobs in this environment. Its
+    # variables are the outputs of infra/image-publishing; see its README.
+    environment: publish
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
+      AZURE_GALLERY_NAME: ${{ vars.AZURE_GALLERY_NAME }}
+      AZURE_IMAGE_DEFINITION: ${{ vars.AZURE_IMAGE_DEFINITION }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A full-size build needs about 20 GB in _out/ plus Docker's storage for
+      # the tool images; a fresh runner has about 14 GB free.
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/local/julia*
+          docker image prune --all --force >/dev/null
+          df -h
+          avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
+          if ((avail < 30)); then
+            echo "::error::only ${avail} GB free on /, the build needs at least 30 GB"
+            exit 1
+          fi
+      - name: Install tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q jq qemu-utils zstd fdisk
+          az version
+          azcopy --version
+
+      # Private registries. The build passes ~/.docker/config.json to the
+      # image cache; docker/login-action writes plain "auths" entries there,
+      # which is the form the build accepts. Add one step per registry, and
+      # list the registries to log in to in the repository variable
+      # PRIVATE_REGISTRIES as a JSON array, e.g. ["registry.example.com"].
+      #
+      # - name: Log in to registry.example.com
+      #   if: contains(fromJSON(vars.PRIVATE_REGISTRIES || '[]'), 'registry.example.com')
+      #   uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      #   with:
+      #     registry: registry.example.com
+      #     username: ${{ vars.REGISTRY_EXAMPLE_USERNAME }}
+      #     password: ${{ secrets.REGISTRY_EXAMPLE_PASSWORD }}
+
+      - run: make build
+
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Publish
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        # make pastes VERSION into a shell command line, so reject anything
+        # that is not a plain version before it gets there.
+        run: |
+          if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version [$VERSION] is not vX.Y.Z or X.Y.Z"
+            exit 1
+          fi
+          make publish VERSION="$VERSION"
