@@ -458,23 +458,29 @@ ingress controller and Hubble is off.
 
 ## 8. Pod security
 
-Talos enforces the Kubernetes `baseline` pod security level in every namespace
-except `kube-system`. k3s enforces nothing. **A Zarf package that worked on
-k3s can be rejected here.** Pods that need privileged mode, host networking,
-host ports or host paths are refused in a namespace without a label.
+The cluster enforces no pod security level by default, as k3s does not, so a
+Zarf package that works on k3s is not refused here for what its pods ask for.
+The module sets this (`patches/pod-security.yaml`); Talos's own default is
+`baseline` everywhere except `kube-system`.
 
-Any namespace that needs such pods must carry:
+The reason is the platform's service mesh. Linkerd injects an init container
+that adds `NET_ADMIN` and `NET_RAW` into every meshed pod, and `baseline`
+refuses those in any namespace that is not labelled privileged. A first
+deploy on a test node failed exactly that way.
+
+Violations of the `restricted` level are still written to the audit log and
+shown as warnings by `kubectl` and Zarf; they are warnings only. To enforce a
+level in one namespace, label it:
 
 ```yaml
 metadata:
   labels:
-    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/enforce: baseline
 ```
 
-Set it in the Zarf package or in the pipeline, for example
-`kubectl label namespace <name> pod-security.kubernetes.io/enforce=privileged`.
-The module labels only its own add-on namespace (`local-path-storage`) and
-does not relax the default anywhere else.
+Separately from pod security: the Talos kernel has nftables only, no legacy
+iptables. Linkerd must be rendered with `proxyInit.iptablesMode: nft`, or its
+init container fails with `iptables who? (do you need to insmod?)`.
 
 ## 9. Deploy the platform
 
@@ -685,19 +691,20 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   command prints `ok`.
 - [ ] **metrics-server works.** `kubectl top node` (allow a minute after
   boot). Pass: CPU and memory figures for the node.
-- [ ] **Pod security is enforced, and the label lifts it.**
+- [ ] **No pod security level is enforced by default, and a label adds one.**
 
   ```sh
   kubectl create namespace psa-test
   kubectl -n psa-test run priv --image=docker.io/library/nginx:1.29-alpine \
     --overrides='{"spec":{"containers":[{"name":"priv","image":"docker.io/library/nginx:1.29-alpine","securityContext":{"privileged":true}}]}}'
-  kubectl label namespace psa-test pod-security.kubernetes.io/enforce=privileged
-  kubectl -n psa-test run priv --image=docker.io/library/nginx:1.29-alpine \
-    --overrides='{"spec":{"containers":[{"name":"priv","image":"docker.io/library/nginx:1.29-alpine","securityContext":{"privileged":true}}]}}'
+  kubectl label namespace psa-test pod-security.kubernetes.io/enforce=baseline
+  kubectl -n psa-test run priv2 --image=docker.io/library/nginx:1.29-alpine \
+    --overrides='{"spec":{"containers":[{"name":"priv2","image":"docker.io/library/nginx:1.29-alpine","securityContext":{"privileged":true}}]}}'
   ```
 
-  Pass: the first `run` fails with `violates PodSecurity "baseline:latest"`;
-  the second creates the pod and it reaches `Running`.
+  Pass: the first `run` creates the pod (with a warning about `restricted`)
+  and it reaches `Running`; the second fails with
+  `violates PodSecurity "baseline:latest"`.
 - [ ] **An image not in the cache still starts.**
   `kubectl run notcached --image=docker.io/library/alpine:3.22 -- sleep 3600`,
   then `kubectl get pod notcached`.

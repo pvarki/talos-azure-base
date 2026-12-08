@@ -38,6 +38,10 @@ assert_not_contains "$cp" "exclude-from-external-load-balancers" "LB exclusion l
 assert_not_contains "$cp" "KubeFlannelCNIConfig" "flannel removed"
 assert_contains "$(doc KubeProxyConfig)" "enabled: false" "kube-proxy disabled"
 assert_contains "$(doc KubeletConfig)" "serverTLSBootstrap: true" "kubelet serving certificates"
+psa=$(doc KubeAdmissionControlConfig)
+assert_contains "$psa" "enforce: privileged" "no pod security level enforced by default"
+assert_not_contains "$psa" "enforce: baseline" "the Talos default is replaced, not added to"
+assert_contains "$psa" "warn: restricted" "restricted violations still warn"
 vol=$(doc UserVolumeConfig)
 assert_contains "$vol" "name: local-path-provisioner" "user volume name"
 assert_contains "$vol" "volumeType: directory" "user volume is a directory"

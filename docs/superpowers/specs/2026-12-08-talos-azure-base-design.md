@@ -385,3 +385,11 @@ After the first implementation the owner asked for the build to be driven by Nix
 6. Pull-request CI still builds a public test list (`tests/images.nix`), not `images.nix`.
 7. CI has no Nix binary cache yet. Which cache to use is the owner's choice.
 8. Terraform is the one unfree package the flake allows.
+
+## Amendment, 2026-12-08: pod security default
+
+The first deploy of the platform package on a test node (a local VM booted from the image) failed: Linkerd's init container adds `NET_ADMIN` and `NET_RAW`, and Talos's default `baseline` level refused every Linkerd pod. Linkerd injects that container into every meshed pod, so labelling namespaces by hand would mean labelling all of them. The owner asked for the exception to be added.
+
+This replaces the decision "Talos's default pod security level stays as it is" and the "Pod security" section of Part 2. The module now patches the `PodSecurity` admission config to `enforce: privileged` by default (`patches/pod-security.yaml`), which is what k3s does. `audit` and `warn` stay at `restricted`. The check in "How we will know it works" turns around: a privileged pod is admitted in an unlabelled namespace, and refused in one labelled `baseline`.
+
+Found in the same test, and not something the image or module can change: the Talos kernel has no legacy iptables, so Linkerd must be rendered with `proxyInit.iptablesMode: nft`. Not yet tested: Linkerd's documentation asks for Cilium's socket-level load balancing to be limited to the host namespace (`socketLB.hostNamespaceOnly`), which this design does not set.

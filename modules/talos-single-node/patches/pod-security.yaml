@@ -1,0 +1,12 @@
+# Do not enforce a Pod Security level by default, as k3s does not. Talos's
+# own default is `baseline`, which refuses the platform's service mesh: its
+# init container, injected into every meshed pod, adds NET_ADMIN and NET_RAW.
+# Violations of `restricted` are still logged and shown as warnings. A
+# namespace can still opt in to a stricter level with the
+# pod-security.kubernetes.io/enforce label.
+apiVersion: v1alpha1
+kind: KubeAdmissionControlConfig
+name: PodSecurity
+configuration:
+  defaults:
+    enforce: privileged
