@@ -40,8 +40,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A full-size build needs about 20 GB in _out/ plus Docker's storage for
-      # the tool images; a fresh runner has about 14 GB free.
+      # This job builds only the small test list, so it needs far less than a
+      # full-size build (publish.yml asks for 30 GB); a fresh runner has
+      # about 14 GB free.
       - name: Free disk space
         run: |
           df -h
@@ -51,8 +52,8 @@ jobs:
           docker image prune --all --force >/dev/null
           df -h
           avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          if ((avail < 30)); then
-            echo "::error::only ${avail} GB free on /, the build needs at least 30 GB"
+          if ((avail < 15)); then
+            echo "::error::only ${avail} GB free on /, the build needs at least 15 GB"
             exit 1
           fi
       - name: Install tools
