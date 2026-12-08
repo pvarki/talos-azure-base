@@ -80,13 +80,13 @@ run() {
 # Exits 0 if the version exists, 1 if Azure reports it not found, and fails
 # on any other error (an auth failure must not read as "not found").
 version_exists() {
+  local show=(az sig image-version show "${gallery_version[@]}" --query id --output tsv)
   if [[ -n "$dry_run" ]]; then
-    run az sig image-version show "${gallery_version[@]}" --query id --output tsv
+    run "${show[@]}"
     return 1
   fi
   local err
-  if err=$(run az sig image-version show "${gallery_version[@]}" \
-    --query id --output tsv 2>&1 >/dev/null); then
+  if err=$(run "${show[@]}" 2>&1 >/dev/null); then
     return 0
   fi
   if [[ "$err" == *ResourceNotFound* ]]; then
