@@ -59,6 +59,8 @@
           lock
           sources
           manifests
+          userImages
+          testImages
           ;
       };
 
@@ -68,6 +70,7 @@
         builtins.toJSON {
           sources = sources.spec;
           imager = sources.imagerSpec;
+          talos = versions.talos;
           images = map image.validateRef (userImages ++ testImages);
         }
       );
@@ -82,9 +85,10 @@
         ];
       };
 
-      app = name: runtimeInputs: text: {
+      app = name: description: runtimeInputs: text: {
         type = "app";
         program = lib.getExe (pkgs.writeShellApplication { inherit name runtimeInputs text; });
+        meta = { inherit description; };
       };
       atRoot = ''
         [[ -f flake.nix && -d modules/talos-single-node ]] ||
@@ -102,13 +106,15 @@
         vhd-test = image.vhd "test" testImages;
         inherit manifests;
         image-lists = image.imageLists;
+        # Every download of the two builds; see nix/image.nix.
+        inherit (image) downloads;
         inherit (sources) talosctl;
       };
 
       apps.${system} = {
-        # Update nix/lock.json. See nix/lock.sh.
+        # See nix/lock.sh.
         lock =
-          app "lock"
+          app "lock" "Bring nix/lock.json in step with images.nix, versions.json and nix/addons.nix"
             [
               pkgs.jq
               pkgs.crane
@@ -122,8 +128,7 @@
               exec bash ${./nix/lock.sh} "$@"
             '';
 
-        # Write the rendered add-on manifests into the Terraform module.
-        render = app "render" [ ] ''
+        render = app "render" "Write the rendered add-on manifests into the Terraform module" [ ] ''
           ${atRoot}
           install -m 644 ${manifests}/*.yaml modules/talos-single-node/manifests/
           echo "wrote modules/talos-single-node/manifests/" >&2
@@ -134,7 +139,7 @@
         # come from the environment (the dev shell has both). See
         # scripts/publish.sh.
         publish =
-          app "publish"
+          app "publish" "Build the image and publish it to the Azure Compute Gallery"
             [
               pkgs.jq
               pkgs.util-linux
@@ -147,7 +152,7 @@
         # The Terraform checks, with terraform and again with tofu. They
         # download providers, so they cannot be part of `nix flake check`.
         test-tf =
-          app "test-tf"
+          app "test-tf" "Run the Terraform checks with terraform and with tofu"
             [
               pkgs.terraform
               pkgs.opentofu
@@ -183,6 +188,8 @@
           pkgs.zstd
           pkgs.qemu-utils
           pkgs.util-linux
+          pkgs.e2fsprogs
+          pkgs.gawk
           pkgs.opentofu
           pkgs.terraform
           pkgs.azure-cli

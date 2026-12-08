@@ -1,6 +1,6 @@
 name: ci
 
-# Checks and a full image build. Publishes nothing and needs no Azure access.
+# Checks and a test image build. Publishes nothing and needs no Azure access.
 on:
   pull_request:
   push:
@@ -10,39 +10,18 @@ permissions:
   contents: read
 
 jobs:
-  unit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install tools
-        run: sudo apt-get update -q && sudo apt-get install -y -q jq qemu-utils fdisk
-      - run: make test
-
-  terraform:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_wrapper: false
-      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
-        with:
-          tofu_wrapper: false
-      - run: make test-tf
-
-  image:
+  # Everything `nix flake check` covers: the script tests, the committed
+  # manifests and lock file being in step with their sources, the machine
+  # config patches, and a whole image built from tests/images.nix.
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # This job builds only the small test list, so it needs far less than a
-      # full-size build (publish.yml asks for 30 GB); a fresh runner has
-      # about 14 GB free.
+      # full-size build (publish.yml asks for more); a fresh runner has about
+      # 14 GB free.
       - name: Free disk space
         run: |
           df -h
@@ -56,6 +35,31 @@ jobs:
             echo "::error::only ${avail} GB free on /, the build needs at least 15 GB"
             exit 1
           fi
-      - name: Install tools
-        run: sudo apt-get update -q && sudo apt-get install -y -q jq qemu-utils zstd fdisk
-      - run: make test-docker
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # The Talos imager runs in a bubblewrap container inside the Nix build
+      # sandbox, which needs a user namespace. Ubuntu's AppArmor default
+      # denies those to unprivileged processes.
+      - name: Allow user namespaces in the build sandbox
+        run: |
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # No Nix binary cache is set up, so every run downloads the test
+      # images again. Add one here to keep them between runs.
+      - run: nix flake check -L
+
+  # Terraform downloads providers, which the Nix sandbox does not allow, so
+  # these checks run outside it. `nix run .#test-tf` is the same script.
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_wrapper: false
+      - run: scripts/test-tf.sh

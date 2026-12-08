@@ -8,10 +8,11 @@ single-node Kubernetes cluster and returns a kubeconfig. The cluster offers
 what a k3s VM offers the platform: `LoadBalancer` services on the node's
 address, a default `local-path` storage class and metrics-server.
 
-> **Nothing here has run in Azure yet.** The image build and its checks run
-> locally and in CI. Booting the image, publishing it and the module have only
-> been checked offline. See [Not yet verified in Azure](#11-not-yet-verified-in-azure)
-> for the checklist that proves them.
+> **Nothing here has run in Azure or on GitHub yet.** The image build and its
+> checks run locally. Booting the image, publishing it, the module and the two
+> workflows have only been checked offline. See
+> [Not yet verified in Azure](#11-not-yet-verified-in-azure) for the checklist
+> that proves them.
 
 Talos terms used below:
 
@@ -25,8 +26,8 @@ Talos terms used below:
   plane on a configured node. The module makes it for you.
 - **`registryd`**: the Talos service that serves images from the image
   cache. Its log (`talosctl logs registryd`) shows cache hits and misses.
-- **`talosctl`**: the Talos CLI. Install the version in `versions.json`
-  (`talos`) to run the checks in section 11.
+- **`talosctl`**: the Talos CLI. `nix develop` puts the version in
+  `versions.json` (`talos`) on your `PATH`, for the checks in section 11.
 
 ## Contents
 
@@ -44,12 +45,14 @@ Talos terms used below:
 
 ## 2. Add an image
 
-Add one line to `images.yaml` and open a pull request:
+Add one line to `images.nix`, run `nix run .#lock`, and open a pull request
+with both `images.nix` and `nix/lock.json`:
 
-```yaml
-images:
-  - docker.io/library/nginx:1.29-alpine
-  - registry.example.com/team/app:1.4.2
+```nix
+[
+  "docker.io/library/nginx:1.29-alpine"
+  "registry.example.com/team/app:1.4.2"
+]
 ```
 
 Reference rules:
@@ -68,104 +71,171 @@ You do not list the Kubernetes system images or the images of the cluster
 add-ons (Cilium, local-path-provisioner, metrics-server). The build adds them
 itself: the system images from `talosctl images k8s-bundle` (minus flannel and
 kube-proxy, which this cluster does not run) and the add-on images from the
-manifests in `modules/talos-single-node/manifests/`. `scripts/image-list.sh`
-prints the assembled list.
+rendered manifests. A build writes the assembled list to `result/images.txt`.
 
-Pull-request CI checks the format of every reference in `images.yaml`
-(registry host, tag or digest) through `make test`, but it builds a fixed
-public test list (`tests/fixtures/images-build.yaml`), not `images.yaml`. The
-real list is pulled only by the publish workflow, so an image that does not
-exist or needs credentials CI lacks shows up when you publish. To check that
-before tagging, run `make build` (pulls them).
+### The lock file
+
+`nix/lock.json` records, for every image, the digest its tag stood for when it
+was locked and the hash of the download. That is what lets Nix cache each
+image separately: an image is downloaded once and reused by every later build
+until its lock entry changes, and changing one line of `images.nix` downloads
+one image.
+
+`nix run .#lock` brings the lock in step with `images.nix`, `versions.json`
+and `nix/addons.nix`. It resolves and downloads only what is new, leaves the
+other entries alone, drops entries nothing uses any more, and adds what it
+downloaded to the Nix store, so the build that follows does not download it
+again. It also links the downloads from `_out/downloads`, which keeps
+`nix store gc` from deleting them; remove that link to let them go. A build
+stops and says so if an image is not locked, or if the lock no longer matches
+`versions.json` or the add-ons.
+
+Three consequences:
+
+- **A tag is pinned when it is locked.** If `app:1.4` is pushed again
+  upstream, the image keeps the content it was locked with. `nix run .#lock --
+  --refresh` looks every tag up again and takes what it stands for now.
+- **A new Talos version downloads every image again.** `talosctl` writes the
+  downloads in the layout its Talos version reads, so each lock entry belongs
+  to one Talos version. After changing `talos`, `nix run .#lock` fetches them
+  all again, at the digests already recorded.
+- **Cosign signatures are not cached.** They can be added to a registry after
+  the image, so the same image would no longer hash the same. Nothing in this
+  cluster verifies image signatures; if you turn that on, the signatures are
+  fetched from the registry.
+
+Pull-request CI (`nix flake check`) checks the format of every reference in
+`images.nix` and that the lock covers it, but it builds a fixed public test
+list (`tests/images.nix`), not `images.nix`. The real list is downloaded only
+by the publish workflow, so an image that needs credentials CI lacks shows up
+when you publish. `nix run .#lock` has already downloaded every image once on
+your machine, so an image that does not exist is caught there.
 
 ### Private registries
 
-The build reads registry credentials from `$DOCKER_CONFIG/config.json`
-(default `~/.docker/config.json`), mounts it read-only into the container that
-pulls the images, and never copies it. Nothing from it ends up in the image.
+`nix run .#lock` runs outside the build sandbox with your own Docker
+credentials (`~/.docker/config.json`, or `$DOCKER_CONFIG`; credential helpers
+work). What it downloads goes into your Nix store, so a build on the same
+machine needs no credentials, for as long as the downloads stay in the store
+(`_out/downloads` keeps them there).
 
-The file must hold plain `auths` entries. A config that uses a credential
-helper (`credsStore` or `credHelpers`, which Docker Desktop sets by default) is
-rejected, because the build container cannot run the helper. Locally, point
-`DOCKER_CONFIG` at a separate directory and write the `auths` entry by hand.
-Do not use `docker login` for this: on Linux it writes `credsStore` whenever a
-`docker-credential-*` binary is on `PATH`, even into a fresh directory, and the
-build then rejects the config.
+A build on a machine that has not locked the image (CI, a colleague) downloads
+it inside the Nix sandbox, which sees no credentials unless the machine
+provides them in one fixed place:
 
-```sh
-mkdir -p ~/.docker-build
-auth=$(printf '%s' '<user>:<token>' | base64 -w0)
-cat > ~/.docker-build/config.json <<EOF
-{"auths": {"registry.example.com": {"auth": "$auth"}}}
-EOF
-chmod 600 ~/.docker-build/config.json  # it holds a token
-DOCKER_CONFIG=~/.docker-build make build
-```
+1. Put a Docker `config.json` with plain `auths` entries (no credential
+   helper) at `/etc/nix/talos-azure-base/registry-auth/config.json`, readable
+   by the Nix build users.
+2. Add `extra-sandbox-paths = /etc/nix/talos-azure-base/registry-auth` to
+   `/etc/nix/nix.conf` and restart the Nix daemon.
 
-Add one entry under `auths` per registry. For images that are all public, an
-empty directory works.
+Nothing from that file ends up in the image: only the download steps read it,
+and Nix accepts their output only if it hashes to what the lock says. A config
+that uses a credential helper is refused with a message, because the sandbox
+cannot run one.
 
-In CI, add one `docker/login-action` step per registry to
-`.github/workflows/publish.yml`, before `make build`. There is a commented
-example in the file. That action writes plain `auths` entries, which is the
-form the build accepts.
+Know what that setting does: every Nix build on the machine can then read the
+file, so anyone who may use its Nix daemon can read the credentials. That is
+fine on a CI runner that is thrown away after the job. Do not set it up on a
+shared workstation or a long-lived shared runner; lock on your own machine
+instead, or use a binary cache.
+`.github/workflows/publish.yml` has a commented example for CI. **This path
+has not been tried** (it needs root on the build machine); it is on the list
+in section 11.
+
+A Nix binary cache that holds the image downloads avoids all of this: a
+machine that can read the cache never contacts the registry. Such a cache
+holds the private images' layers, so it must be as private as the registry.
 
 ## 3. Build locally
 
-Prerequisites: Linux, Docker (the disk image step runs a `--privileged`
-container that uses loop devices), `zstd`, `jq` and `sfdisk`. `qemu-img` is
-needed only for `make test`. `talosctl`, `imager`, `helm` and `kustomize` run
-from pinned container images; you do not install them.
+Prerequisites: Linux on x86-64 and [Nix](https://nixos.org) with flakes
+enabled. Nothing else: no Docker, no root. Nix brings every tool, pinned by
+`flake.lock`, and the Talos tools pinned by `versions.json`.
 
 ```sh
-make build
+nix build .#vhd
 ```
 
-What lands in `_out/`:
+What lands in `result/` (a link into the Nix store):
 
 | Path | What it is |
 |---|---|
-| `_out/azure-amd64.vhd` | The disk image: a fixed VHD, ready to upload. |
-| `_out/images.txt` | Every image that went into the cache, one per line. |
+| `result/azure-amd64.vhd` | The disk image: a fixed VHD, ready to upload. Sparse on disk. |
+| `result/images.txt` | Every image that went into the cache, one per line. |
 
-The build deletes its intermediates (`_out/image-cache.oci`,
-`_out/azure-amd64.vhd.zst`, and the staging directory under `_out/tmp/`) as
-soon as the next step has consumed them. Its last step checks that the VHD is
-a fixed VHD, that its virtual size is a multiple of 1 MiB, and that it has an
-`IMAGECACHE` partition, then prints the sizes. `scripts/check-vhd.sh FILE`
-runs the same check on its own.
+The build is a chain of Nix derivations, each cached on its own:
 
-To build from a different list: `scripts/build.sh --images FILE`.
+1. One download per container image, and one for each tool and add-on source,
+   pinned in `nix/lock.json`.
+2. The add-on manifests, rendered with helm and kustomize from
+   `nix/addons.nix`.
+3. The image cache: the downloads merged into the layout the Talos imager
+   reads.
+4. The disk image. The imager runs from its own root filesystem in a
+   [bubblewrap](https://github.com/containers/bubblewrap) container inside
+   the Nix sandbox, with no network.
+5. The VHD: decompressed and checked. It must be a fixed VHD with a virtual
+   size that is a multiple of 1 MiB, and its `IMAGECACHE` partition must hold
+   exactly the files that were downloaded, byte for byte. This step also
+   refuses to run unless the lock and the committed manifests are in step
+   with their sources.
+   `scripts/check-vhd.sh` and `scripts/check-image-cache.sh` are those two
+   checks.
 
-Measured sizes and times:
+Change the image list and only the new download, the cache and the disk image
+are rebuilt. Change a README and nothing is.
 
-| List | VHD virtual size | IMAGECACHE partition | Peak use of `_out/` | Time |
+Measured sizes and times (on a workstation; the downloads were already in the
+store, as they are after `nix run .#lock`):
+
+| List | VHD virtual size | IMAGECACHE partition | Peak disk use while building | Time |
 |---|---|---|---|---|
-| Default (16 images, nginx example) | 11956 MiB | 763 MiB | not measured | about 90 s |
-| About 5.3 GB of public images | 16489 MiB | 5296 MiB | 17.4 GB | 333 s |
+| Default (16 images, nginx example) | 11955 MiB | 762 MiB | not measured | about 50 s |
+| About 5.3 GB of public images | 16489 MiB | 5296 MiB | 33 GB | 193 s, after 161 s of downloads |
 
-The full-size figures were measured before the cache was staged on disk. The
-cache build now stages under `_out/tmp/`, which adds roughly the cache size
-again to the peak while it runs; that has not been re-measured at full size.
-Docker's storage for the tool images comes on top. Staging on disk keeps
-memory use small (47 MiB peak on the default list). CI removes a fixed set of
-preinstalled directories from the runner, then fails early if less than 30 GB
-is free for a publish, or 15 GB for the pull-request build of the test list.
+The peak is everything the build adds to the disk at its worst moment: the
+downloaded images, the image cache built from them and the imager's working
+files. About 21 GB of that stays in the Nix store afterwards, until
+`nix store gc`. It was measured on a file system that compresses (btrfs with
+zstd), so allow somewhat more elsewhere. The Docker-based build this replaced
+peaked at 17.4 GB; keeping every image as its own cached download is what the
+difference pays for. CI removes a fixed set of preinstalled directories from the
+runner, then fails early if less than 35 GB is free for a publish, or
+15 GB for the pull-request build of the test list.
 
-Other targets:
+On Ubuntu 24.04 and later, AppArmor denies unprivileged user namespaces by
+default, and bubblewrap then fails inside the Nix sandbox. Allow them with
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`; both
+workflows do this.
+
+Commands:
 
 | Command | What it does |
 |---|---|
-| `make test` | Offline tests. No Docker needed. |
-| `make test-docker` | Re-renders the add-on manifests and checks them against the committed files, validates the machine config patches, and runs a full build of the test list. |
-| `make test-tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. |
-| `make render` | Re-renders the add-on manifests from `addons/` into the module. |
-| `make publish VERSION=vX.Y.Z` | Publishes `_out/azure-amd64.vhd`. Normally CI does this; see section 4. |
+| `nix build .#vhd` | Builds the image from `images.nix`. |
+| `nix flake check` | Everything that can be checked offline: the script tests, the machine config patches against the pinned `talosctl`, the committed manifests and the lock file being in step with their sources, and a whole image built from `tests/images.nix`. |
+| `nix run .#lock` | Updates `nix/lock.json` and links the downloads from `_out/downloads`. `-- --refresh` re-resolves every entry. |
+| `nix run .#render` | Writes the rendered add-on manifests into the module. |
+| `nix run .#test-tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. Not part of `nix flake check`, because Terraform downloads providers. |
+| `nix run .#publish -- vX.Y.Z` | Builds the image if needed and publishes it. Normally CI does this; see section 4. |
+| `nix develop` | A shell with `talosctl`, `helm`, `kustomize`, `terraform`, `tofu`, `az` and `azcopy`. `tests/run.sh` runs the script tests in it directly. |
+
+Where things are:
+
+| Path | What it holds |
+|---|---|
+| `images.nix` | The images to pre-load. |
+| `versions.json` | Every version. Terraform reads it too, which is why it is JSON. |
+| `nix/addons.nix` | The add-on settings: Cilium's Helm values and the kustomize patches. |
+| `nix/lock.json` | Digests and hashes of every download. Written by `nix run .#lock`. |
+| `nix/image.nix`, `nix/manifests.nix`, `nix/sources.nix`, `nix/checks.nix` | The build. |
+| `flake.nix` | Wires the above into packages, commands and checks. |
 
 ## 4. Versions and releases
 
-`versions.json` is the one place every version lives. The build, the render
-script and the module all read it:
+`versions.json` is the one place every version lives. The build and the module
+both read it:
 
 ```json
 {
@@ -178,15 +248,19 @@ script and the module all read it:
 }
 ```
 
+The versions of the tools that only the build uses (helm, kustomize and the
+rest) are pinned by `flake.lock`; `nix flake update` moves them.
+
 To release:
 
 1. Set `image_version` in `versions.json` to the new version, `X.Y.Z` (three
    numbers; gallery versions allow nothing else).
-2. If you changed an add-on version (`cilium`, `local_path_provisioner`,
-   `busybox`, `metrics_server`, `kubelet_serving_cert_approver`) or anything
-   under `addons/`, run `make render` and commit the regenerated files in
-   `modules/talos-single-node/manifests/`. CI (`make test-docker`) fails if
-   the committed manifests differ from a fresh render.
+2. If you changed any other version in `versions.json`, or anything in
+   `nix/addons.nix`, run `nix run .#lock` and then `nix run .#render`, and
+   commit `nix/lock.json` and the regenerated files in
+   `modules/talos-single-node/manifests/`. `nix build .#vhd` and
+   `nix flake check` both stop if the lock or the committed manifests are
+   out of step with `versions.json` and `nix/addons.nix`.
 3. Merge, then tag the commit and push the tag:
 
    ```sh
@@ -195,7 +269,7 @@ To release:
    ```
 
 The tag starts `.github/workflows/publish.yml`, which builds the image from
-`images.yaml` and publishes gallery image version `X.Y.Z`, uploaded as blob
+`images.nix` and publishes gallery image version `X.Y.Z`, uploaded as blob
 `talos-azure-base-X.Y.Z.vhd`. The publish step refuses a tag that does not
 equal `image_version`, and refuses a version that already exists in the
 gallery, before uploading anything. A manual run of the workflow
@@ -207,11 +281,20 @@ the images baked into that image version. A pipeline picks one thing, the
 module ref, and the image follows. To pin a deployment, pin the ref. To follow
 the latest, move to the newest tag of this repo.
 
-To publish from your own machine instead of CI, log in with `az login`, set
-`AZURE_RESOURCE_GROUP`, `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_CONTAINER`,
-`AZURE_GALLERY_NAME`, `AZURE_IMAGE_DEFINITION` and `AZURE_LOCATION`, run
-`make build`, then `make publish VERSION=vX.Y.Z`. `scripts/publish.sh
---dry-run vX.Y.Z` prints the `az` and `azcopy` commands without running them.
+To publish from your own machine instead of CI, run `nix develop` (for `az`
+and `azcopy`), log in with `az login`, set `AZURE_RESOURCE_GROUP`,
+`AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_CONTAINER`, `AZURE_GALLERY_NAME`,
+`AZURE_IMAGE_DEFINITION` and `AZURE_LOCATION`, then run
+`nix run .#publish -- vX.Y.Z`. With `--dry-run` before the version it builds
+the image and prints the `az` and `azcopy` commands without running them.
+
+### CI and caching
+
+Neither workflow uses a Nix binary cache yet, so every CI run downloads its
+images again, as it did before. Locally the Nix store is the cache. To get the
+same in CI, point both workflows at a binary cache you run or rent; the
+image downloads and the compressed disk image (`nix build .#image`) are the
+paths worth keeping. The decompressed VHD is cheap to rebuild and large.
 
 ## 5. One-time Azure setup
 
@@ -429,8 +512,8 @@ the references untouched has not been confirmed yet (section 11).
 
 **The image has never booted in Azure, nothing has been published to a
 gallery, and the module has never run against a node.** The image build and
-its checks have run locally. Everything Azure-facing was checked only
-offline: `terraform validate` and module tests with overridden resources under
+its checks have run locally with Nix; the GitHub workflows have never run.
+Everything Azure-facing was checked only offline: `terraform validate` and module tests with overridden resources under
 Terraform and OpenTofu, a dry run of the publish script, and validation of the
 machine config with `talosctl`. Treat the first run as a test, and work
 through this list in order.
@@ -465,6 +548,20 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
 
 ### First publish
 
+- [ ] **Nix builds on a GitHub runner.** Open a pull request and watch the
+  `ci` workflow. Pass: the `check` job is green. That proves three things no
+  run has shown yet: Nix installs on the runner, the build sandbox can start
+  bubblewrap after the "Allow user namespaces" step, and the test image
+  builds within the runner's disk. If the image step fails with
+  `bwrap: setting up uid map: Permission denied`, the AppArmor setting did
+  not take.
+- [ ] **A full-size build fits the runner.** In the publish run below, the
+  "Free disk space" step passes its floor and `nix build .#vhd` finishes. If
+  the disk fills, use a larger runner or a Nix binary cache (section 4).
+- [ ] **Private images download in CI** (only if `images.nix` names any).
+  Uncomment the registry steps in `publish.yml` and add the
+  `extra-sandbox-paths` line it describes. Pass: `nix build .#vhd` downloads
+  them. This path has never been tried.
 - [ ] **The publish workflow runs on a tag.**
   `git tag v0.1.0 && git push origin v0.1.0` (the tag must equal
   `image_version` in `versions.json`), then `gh run watch`.
@@ -620,7 +717,7 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   and `talosctl logs registryd`.
   Pass: the pods' images are the upstream references from the package
   (no rewrite to a Zarf registry), and `registryd` shows cache hits for
-  the platform images listed in `images.yaml`.
+  the platform images listed in `images.nix`.
 - [ ] **Platform namespaces are labelled where needed.** Pass: every pod of
   the platform is `Running`; none is stuck with a `violates PodSecurity`
   event (`kubectl get events -A | grep PodSecurity` is empty).

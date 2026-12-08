@@ -7,6 +7,8 @@
   lock,
   sources,
   manifests,
+  userImages,
+  testImages,
 }:
 let
   # A fully qualified image reference: a registry host, then a tag, a digest,
@@ -56,30 +58,43 @@ rec {
 
   # One image, in the layout of the Talos image cache. Fixed-output: Nix
   # downloads it once and reuses it for as long as the lock entry stands.
+  # talosctl writes the layout, so a download belongs to one Talos version:
+  # the version is in its name, and the lock entry must be for it.
   imageCacheFor =
     ref:
     let
-      entry =
-        lock.images.${ref}
-          or (throw "image [${ref}] is not in nix/lock.json; run `nix run .#lock` and commit the result");
+      relock = "run `nix run .#lock` and commit the result";
+      entry = lock.images.${ref} or (throw "image [${ref}] is not in nix/lock.json; ${relock}");
       pullRef = if lib.hasInfix "@sha256:" ref then ref else "${ref}@${entry.digest}";
     in
-    pkgs.runCommand (lib.strings.sanitizeDerivationName "image-${ref}")
-      {
-        outputHashMode = "recursive";
-        outputHashAlgo = "sha256";
-        outputHash = entry.hash;
-        nativeBuildInputs = [ sources.talosctl ];
-        SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-        impureEnvVars = lib.fetchers.proxyImpureEnvVars;
-      }
-      ''
-        export HOME=$TMPDIR
-        if [ -r ${registryAuth}/config.json ]; then
-          export DOCKER_CONFIG=${registryAuth}
-        fi
-        bash ${./fetch-image.sh} ${lib.escapeShellArg pullRef} $out
-      '';
+    if (entry.talos or "none") != versions.talos then
+      throw "image [${ref}] was locked with talosctl ${entry.talos or "none"}, versions.json has ${versions.talos}; ${relock}"
+    else
+      pkgs.runCommand (lib.strings.sanitizeDerivationName "image-${ref}-talos-${versions.talos}")
+        {
+          outputHashMode = "recursive";
+          outputHashAlgo = "sha256";
+          outputHash = entry.hash;
+          nativeBuildInputs = [
+            sources.talosctl
+            pkgs.jq
+          ];
+          SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          impureEnvVars = lib.fetchers.proxyImpureEnvVars;
+        }
+        ''
+          export HOME=$TMPDIR
+          auth=${registryAuth}/config.json
+          if [ -r $auth ]; then
+            if ! jq -e '((.credsStore // "") == "") and ((.credHelpers // {}) | length == 0)' $auth >/dev/null; then
+              echo "$auth uses a credential helper (credsStore or credHelpers), or is not valid JSON." >&2
+              echo "The build sandbox cannot run credential helpers: it needs plain \"auths\" entries." >&2
+              exit 1
+            fi
+            export DOCKER_CONFIG=${registryAuth}
+          fi
+          bash ${./fetch-image.sh} ${lib.escapeShellArg pullRef} $out
+        '';
 
   # The per-image caches merged and wrapped the way `talosctl images
   # cache-create` writes its "oci" layout, which is what the imager reads: an
@@ -112,7 +127,9 @@ rec {
           echo sha256:$digest
         }
 
-        tar -C flat --dereference --sort=name --owner=0 --group=0 --numeric-owner \
+        # --hard-dereference: a store that links identical files together
+        # (auto-optimise-store) must not turn them into link entries.
+        tar -C flat --dereference --hard-dereference --sort=name --owner=0 --group=0 --numeric-owner \
           --mtime=@0 --mode=u+rwX,go+rX,go-w -c blob manifests \
           | pigz -1 --no-name >$blobs/layer
         diff_id=sha256:$(pigz -dc $blobs/layer | sha256sum | cut -d' ' -f1)
@@ -178,8 +195,51 @@ rec {
         cp $imagesPath $out/images.txt
       '';
 
+  # nix/lock.json lists the system and add-on images that talosctl and the
+  # manifests name today, and locks the images of the two builds and nothing
+  # else. The lists in the lock are what a build uses, so a lock left behind
+  # by a version bump must stop it.
+  lockInStep =
+    let
+      wanted = lib.unique (lib.sort lib.lessThan (imageList userImages ++ imageList testImages));
+    in
+    pkgs.runCommand "talos-azure-base-lock-in-step"
+      {
+        nativeBuildInputs = [ pkgs.jq ];
+        locked = builtins.toJSON {
+          inherit (lock) lists;
+          images = lib.attrNames lock.images;
+        };
+        wanted = lib.concatLines wanted;
+        passAsFile = [
+          "locked"
+          "wanted"
+        ];
+      }
+      ''
+        stale() {
+          echo "nix/lock.json is out of date ($1): run \`nix run .#lock\` and commit" >&2
+          exit 1
+        }
+        diff <(jq -r '.lists.system[]' $lockedPath) ${imageLists}/system.txt || stale "system images"
+        diff <(jq -r '.lists.addons[]' $lockedPath) ${imageLists}/addons.txt || stale "add-on images"
+        diff <(jq -r '.images[]' $lockedPath | sort) <(sort $wantedPath) || stale "locked images"
+        touch $out
+      '';
+
+  # The manifests committed in the Terraform module are what nix/addons.nix
+  # renders to, so the module deploys exactly the add-on images in the cache.
+  manifestsInStep = pkgs.runCommand "talos-azure-base-manifests-in-step" { } ''
+    if ! diff -ru ${../modules/talos-single-node/manifests} ${manifests}; then
+      echo "modules/talos-single-node/manifests/ is out of date: run \`nix run .#render\` and commit" >&2
+      exit 1
+    fi
+    touch $out
+  '';
+
   # The VHD Azure takes: decompressed (sparse on disk) and checked, both its
-  # format and that its image cache holds exactly what was downloaded.
+  # format and that its image cache holds exactly what was downloaded. It is
+  # only built from a lock and committed manifests that are in step.
   vhd =
     name: user:
     let
@@ -195,6 +255,10 @@ rec {
           pkgs.e2fsprogs
         ];
         inherit caches;
+        inStep = [
+          lockInStep
+          manifestsInStep
+        ];
       }
       ''
         mkdir $out
@@ -206,4 +270,19 @@ rec {
         echo "virtual size $virtual MiB, IMAGECACHE $((cache / 1048576)) MiB:" \
           "$(wc -l <$out/images.txt) images, $files files"
       '';
+
+  # Everything the two builds download, in one place. `nix run .#lock` links
+  # it from _out/downloads, which keeps `nix store gc` from deleting it.
+  downloads = pkgs.linkFarm "talos-azure-base-downloads" (
+    [
+      {
+        name = "imager-rootfs";
+        path = sources.imagerRootfs;
+      }
+    ]
+    ++ map (ref: {
+      name = lib.strings.sanitizeDerivationName ref;
+      path = imageCacheFor ref;
+    }) (lib.unique (imageList userImages ++ imageList testImages))
+  );
 }

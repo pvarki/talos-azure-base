@@ -2,67 +2,83 @@
   "images": {
     "docker.io/library/busybox:1.38.0": {
       "digest": "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
-      "hash": "sha256-yx4XIa6Ch7xxL+DFJCaVti9euAcnsa8g1R9gT5Pv7tI="
+      "hash": "sha256-yx4XIa6Ch7xxL+DFJCaVti9euAcnsa8g1R9gT5Pv7tI=",
+      "talos": "v1.14.7"
     },
     "docker.io/library/nginx:1.29-alpine": {
       "digest": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
-      "hash": "sha256-mZ8E+GNwtfnu4k7GiHftfa5MBJpXE3XJoEGIOuZtmUo="
+      "hash": "sha256-mZ8E+GNwtfnu4k7GiHftfa5MBJpXE3XJoEGIOuZtmUo=",
+      "talos": "v1.14.7"
     },
     "docker.io/rancher/local-path-provisioner:v0.0.38": {
       "digest": "sha256:fda898fc822433e0e6372c66eca1959c135d666a1677123782b6ce5364a2769c",
-      "hash": "sha256-M+9PYH0Y8+GFfZOEfKzCA/XtXIwLh+jHd3JIvNqnjTI="
+      "hash": "sha256-M+9PYH0Y8+GFfZOEfKzCA/XtXIwLh+jHd3JIvNqnjTI=",
+      "talos": "v1.14.7"
     },
     "ghcr.io/alex1989hu/kubelet-serving-cert-approver:0.12.1": {
       "digest": "sha256:445a8e5584f659701092d2ec8b625da8929dc75fe4d45274333bd9fe6db8fb75",
-      "hash": "sha256-ZYjJCL90GzcoLgypmJz/IiNjWEk1FcL4ifVUQxNI90Y="
+      "hash": "sha256-ZYjJCL90GzcoLgypmJz/IiNjWEk1FcL4ifVUQxNI90Y=",
+      "talos": "v1.14.7"
     },
     "ghcr.io/siderolabs/kubelet:v1.37.1": {
       "digest": "sha256:3777bdaaa352e1f425dff9d8868a970923c66d0629bad16f935c41018a83d9d8",
-      "hash": "sha256-eh5gLVrA2YpWSvTsfLJlRvEdryV6969yB5tuynH5rKo="
+      "hash": "sha256-eh5gLVrA2YpWSvTsfLJlRvEdryV6969yB5tuynH5rKo=",
+      "talos": "v1.14.7"
     },
     "quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7": {
       "digest": "sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7",
-      "hash": "sha256-hCXTNAZ9MN8MmeDZpuJnROnaq/kwyXC+FZxZRxIogKs="
+      "hash": "sha256-hCXTNAZ9MN8MmeDZpuJnROnaq/kwyXC+FZxZRxIogKs=",
+      "talos": "v1.14.7"
     },
     "quay.io/cilium/cilium:v1.20.5@sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526": {
       "digest": "sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526",
-      "hash": "sha256-YsgqSIzc4+na6NuhDlvuyZObVMM8npgWlvQU7cgGhyE="
+      "hash": "sha256-YsgqSIzc4+na6NuhDlvuyZObVMM8npgWlvQU7cgGhyE=",
+      "talos": "v1.14.7"
     },
     "quay.io/cilium/operator-generic:v1.20.5@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4": {
       "digest": "sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4",
-      "hash": "sha256-XDZ/wwlsSUyhv6tCkZbFcA26XK//oNQe0dDrXuh/mW4="
+      "hash": "sha256-XDZ/wwlsSUyhv6tCkZbFcA26XK//oNQe0dDrXuh/mW4=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/coredns/coredns:v1.14.7": {
       "digest": "sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286",
-      "hash": "sha256-5dBy6yhyrHy4EX2TdGeHP8wLGUzlIZdIwBpDyHD4J+k="
+      "hash": "sha256-5dBy6yhyrHy4EX2TdGeHP8wLGUzlIZdIwBpDyHD4J+k=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/etcd:v3.7.4": {
       "digest": "sha256:47d217be8ec4ca943954b5f4bf8029ee9bc0ffb05fbe2a44d579a1f640e03ed4",
-      "hash": "sha256-cF9QJLyWnGSESyRlVureeJFGDzW8uqAelzEQ+IyzIao="
+      "hash": "sha256-cF9QJLyWnGSESyRlVureeJFGDzW8uqAelzEQ+IyzIao=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/kube-apiserver:v1.37.1": {
       "digest": "sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d",
-      "hash": "sha256-Yr82jQTR1zhPByih+ftgvhl8VsH+6SVEOpraZGyJUq4="
+      "hash": "sha256-Yr82jQTR1zhPByih+ftgvhl8VsH+6SVEOpraZGyJUq4=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/kube-controller-manager:v1.37.1": {
       "digest": "sha256:d470c1b85aebb466e971c06239cc6a31a4ac337a78600cef80375a79a1be1641",
-      "hash": "sha256-wQNsgMdRNIm5eyco7ihns+ZkGvNOBlyYsNXP9trKD0c="
+      "hash": "sha256-wQNsgMdRNIm5eyco7ihns+ZkGvNOBlyYsNXP9trKD0c=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/kube-scheduler:v1.37.1": {
       "digest": "sha256:b6e2474a6c20309f0df1e7337364281fda95c6a0722259ba7f032a1e177d3f29",
-      "hash": "sha256-WVTXgB/bRgAZ/tXrq7zeJ6uzbYZ/zqOXC4EIwG8rONQ="
+      "hash": "sha256-WVTXgB/bRgAZ/tXrq7zeJ6uzbYZ/zqOXC4EIwG8rONQ=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/metrics-server/metrics-server:v0.9.1": {
       "digest": "sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b",
-      "hash": "sha256-7IXOykMA4P60BIxeraI9WntwzjQXZ+q5MxIjaBT7lzg="
+      "hash": "sha256-7IXOykMA4P60BIxeraI9WntwzjQXZ+q5MxIjaBT7lzg=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/networking/kube-network-policies:v1.1.2": {
       "digest": "sha256:c671f98e444825d57c590c92da1b5e66070917c4d3dff1f9279775e6b73254fe",
-      "hash": "sha256-ia6r5JT24dImtHxxosECqvasY8VNyWeb9aMjo22nglc="
+      "hash": "sha256-ia6r5JT24dImtHxxosECqvasY8VNyWeb9aMjo22nglc=",
+      "talos": "v1.14.7"
     },
     "registry.k8s.io/pause:3.10.2": {
       "digest": "sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4",
-      "hash": "sha256-s+m01b3UbNXv/GMrjTTHkltS4n/RMNBv8f8LCOEHcO8="
+      "hash": "sha256-s+m01b3UbNXv/GMrjTTHkltS4n/RMNBv8f8LCOEHcO8=",
+      "talos": "v1.14.7"
     }
   },
   "lists": {

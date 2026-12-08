@@ -13,8 +13,6 @@
   vhdTest,
 }:
 let
-  committedManifests = ../modules/talos-single-node/manifests;
-
   # What the bash tests read.
   testSource = lib.fileset.toSource {
     root = ../.;
@@ -43,6 +41,9 @@ let
     "a short digest is rejected" = fails (image.validateRef "docker.io/library/busybox@sha256:abc");
     "an image missing from the lock stops the build" =
       fails (image.imageCacheFor "registry.example.com/not/locked:1.0").drvPath;
+    "every locked image is for this Talos version" = lib.all (
+      entry: (entry.talos or "none") == versions.talos
+    ) (lib.attrValues lock.images);
     "images.nix validates" = !fails (image.imageList userImages);
     "every image of the real build is locked" = lib.all (ref: lock.images ? ${ref}) (
       image.imageList userImages
@@ -53,9 +54,6 @@ let
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) expectations);
 
-  wanted = lib.unique (
-    lib.sort lib.lessThan (image.imageList userImages ++ image.imageList testImages)
-  );
 in
 {
   # The bash tests of the scripts, the committed manifests and the machine
@@ -83,39 +81,10 @@ in
         touch $out
       '';
 
-  # The manifests committed in the Terraform module are what nix/addons.nix
-  # renders to.
-  manifests = pkgs.runCommand "talos-azure-base-manifests-in-step" { } ''
-    if ! diff -ru ${committedManifests} ${manifests}; then
-      echo "modules/talos-single-node/manifests/ is out of date: run \`nix run .#render\` and commit" >&2
-      exit 1
-    fi
-    touch $out
-  '';
-
-  # nix/lock.json lists the system and add-on images talosctl and the
-  # manifests name, and locks the images of the two builds and nothing else.
-  lock =
-    pkgs.runCommand "talos-azure-base-lock-in-step"
-      {
-        nativeBuildInputs = [ pkgs.jq ];
-        locked = builtins.toJSON {
-          inherit (lock) lists;
-          images = lib.attrNames lock.images;
-        };
-        inherit wanted;
-        passAsFile = [ "locked" ];
-      }
-      ''
-        stale() {
-          echo "nix/lock.json is out of date ($1): run \`nix run .#lock\` and commit" >&2
-          exit 1
-        }
-        diff <(jq -r '.lists.system[]' $lockedPath) ${image.imageLists}/system.txt || stale "system images"
-        diff <(jq -r '.lists.addons[]' $lockedPath) ${image.imageLists}/addons.txt || stale "add-on images"
-        diff <(jq -r '.images[]' $lockedPath | sort) <(printf '%s\n' $wanted | sort) || stale "locked images"
-        touch $out
-      '';
+  # The committed manifests and nix/lock.json are in step with their
+  # sources. The image build depends on both as well.
+  manifests = image.manifestsInStep;
+  lock = image.lockInStep;
 
   # The image reference rules, and that both image lists are fully locked.
   image-refs =

@@ -14,7 +14,7 @@ on:
         type: string
 
 # One group for every run, so a tag push and a manual run of the same version
-# queue rather than publish at the same time.
+# do not publish at the same time.
 concurrency:
   group: publish
   cancel-in-progress: false
@@ -50,8 +50,9 @@ jobs:
             echo "::error::version [$VERSION] does not equal image_version [$expected] in versions.json"
             exit 1
           fi
-      # A full-size build needs about 20 GB in _out/ plus Docker's storage for
-      # the tool images; a fresh runner has about 14 GB free.
+      # A full-size build (about 5 GB of images) peaked at 33 GB for
+      # the Nix store and the build directory; a fresh runner has about 14 GB
+      # free.
       - name: Free disk space
         run: |
           df -h
@@ -61,31 +62,49 @@ jobs:
           docker image prune --all --force >/dev/null
           df -h
           avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          if ((avail < 30)); then
-            echo "::error::only ${avail} GB free on /, the build needs at least 30 GB"
+          if ((avail < 35)); then
+            echo "::error::only ${avail} GB free on /, the build needs at least 35 GB"
             exit 1
           fi
-      - name: Install tools
+      - name: Check tools
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q jq qemu-utils zstd fdisk
           az version
           azcopy --version
 
-      # Private registries. The build passes ~/.docker/config.json to the
-      # image cache; docker/login-action writes plain "auths" entries there,
-      # which is the form the build accepts. Add one step per registry, and
-      # list the registries to log in to in the repository variable
-      # PRIVATE_REGISTRIES as a JSON array, e.g. ["registry.example.com"].
+      # Private registries. The build downloads images inside the Nix
+      # sandbox, which sees no credentials unless they are put where
+      # nix/image.nix looks: a Docker config.json with plain "auths" entries
+      # in /etc/nix/talos-azure-base/registry-auth, made visible to builds
+      # with `extra-sandbox-paths`. docker/login-action writes such a file.
+      # Add one login step per registry, then the copy step, and add
+      #   extra_nix_config: |
+      #     extra-sandbox-paths = /etc/nix/talos-azure-base/registry-auth
+      # to the install-nix-action step below.
       #
       # - name: Log in to registry.example.com
-      #   if: contains(fromJSON(vars.PRIVATE_REGISTRIES || '[]'), 'registry.example.com')
       #   uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
       #   with:
       #     registry: registry.example.com
       #     username: ${{ vars.REGISTRY_EXAMPLE_USERNAME }}
       #     password: ${{ secrets.REGISTRY_EXAMPLE_PASSWORD }}
+      # - name: Hand the registry credentials to the Nix build
+      #   run: |
+      #     sudo install -d -m 755 /etc/nix/talos-azure-base/registry-auth
+      #     sudo install -m 644 ~/.docker/config.json /etc/nix/talos-azure-base/registry-auth/config.json
 
-      - run: make build
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
+      # The Talos imager runs in a bubblewrap container inside the Nix build
+      # sandbox, which needs a user namespace. Ubuntu's AppArmor default
+      # denies those to unprivileged processes.
+      - name: Allow user namespaces in the build sandbox
+        run: |
+          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      # Build before logging in to Azure, so the build never holds the
+      # Azure identity.
+      - run: nix build .#vhd -L
 
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -93,14 +112,15 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # scripts/publish.sh checks the version too; fail here first, with a
+      # clear error, for anything that is not a plain version. The image is
+      # already built, so this only publishes.
       - name: Publish
         env:
           VERSION: ${{ inputs.version || github.ref_name }}
-        # make pastes VERSION into a shell command line, so reject anything
-        # that is not a plain version before it gets there.
         run: |
           if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::version [$VERSION] is not vX.Y.Z or X.Y.Z"
             exit 1
           fi
-          make publish VERSION="$VERSION"
+          nix run .#publish -- "$VERSION"

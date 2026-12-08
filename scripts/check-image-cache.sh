@@ -6,8 +6,8 @@
 # and no file besides. Prints the number of files and exits 0; otherwise
 # prints what differs to stderr and exits 1.
 #
-# Reads the partition with debugfs, so it needs no root and no mount. Needs
-# TMPDIR to have room for a copy of the partition.
+# Reads the partition in place with debugfs, so it needs no root, no mount
+# and no copy.
 set -euo pipefail
 
 (($# >= 2)) || { echo "usage: $0 VHD CACHE..." >&2; exit 2; }
@@ -15,13 +15,12 @@ vhd=$1
 shift
 
 table=$(sfdisk --json "$vhd" 2>/dev/null) || table=
-read -r start size < <(jq -r '.partitiontable.partitions[]?
-  | select(.name == "IMAGECACHE") | "\(.start) \(.size)"' <<<"$table") || true
+read -r start < <(jq -r '.partitiontable.partitions[]?
+  | select(.name == "IMAGECACHE") | .start' <<<"$table") || true
 [[ -n "${start:-}" ]] || { echo "$vhd has no GPT partition named IMAGECACHE" >&2; exit 1; }
 
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-dd if="$vhd" of="$work/cache.img" bs=512 skip="$start" count="$size" conv=sparse status=none
+# e2fsprogs reads a file system at an offset in a file given as FILE?offset=N.
+partition="$vhd?offset=$((start * 512))"
 
 # The files in the partition, as paths relative to its root.
 in_partition() {
@@ -34,7 +33,7 @@ in_partition() {
     else
       echo "${dir#/}/$name"
     fi
-  done < <(debugfs -R "ls -p $dir" "$work/cache.img" 2>/dev/null)
+  done < <(debugfs -R "ls -p $dir" "$partition" 2>/dev/null)
 }
 
 wanted=$(for cache in "$@"; do (cd "$cache" && find . -type f -printf '%P\n'); done | sort -u)
@@ -48,7 +47,7 @@ fi
 bad=0
 for cache in "$@"; do
   while IFS= read -r file; do
-    if ! debugfs -R "cat /$file" "$work/cache.img" 2>/dev/null | cmp -s - "$cache/$file"; then
+    if ! debugfs -R "cat /$file" "$partition" 2>/dev/null | cmp -s - "$cache/$file"; then
       echo "$file in the IMAGECACHE partition of $vhd differs from $cache/$file" >&2
       bad=1
     fi

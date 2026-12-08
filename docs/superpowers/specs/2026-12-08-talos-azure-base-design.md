@@ -356,3 +356,32 @@ The owner did not decide these. They are listed so they can be rejected.
 13. The gallery and deployments share a tenant and subscription, in one region unless more are listed.
 14. Replacing the VM keeps the cluster secrets and re-runs the bring-up.
 15. Filling `images.yaml` with the platform's real images is the owner's job.
+
+## Amendment, 2026-12-08: the build is driven by Nix
+
+After the first implementation the owner asked for the build to be driven by Nix instead of make, so that builds are cached, and for the YAML inputs to become part of the Nix configuration. This section replaces the parts of "Part 1: the image build" it contradicts. Part 2, the module, is unchanged.
+
+**What the owner asked for.** Nix instead of the Makefile, caching from Nix, the YAML files embedded in the Nix configuration.
+
+**What changed.**
+
+- **Input.** `images.yaml` is now `images.nix`, a Nix list. The add-on settings (`addons/*.yaml`) are now `nix/addons.nix`: Cilium's Helm values as a Nix attribute set, the kustomize patches as Nix values. `versions.json` stays JSON, because the Terraform module reads it; Nix reads the same file.
+- **Steps.** A flake (`flake.nix`, `nix/`) replaces the Makefile and the Docker-based scripts. `nix build .#vhd` builds the image. Each container image is one fixed-output derivation, so Nix downloads it once and reuses it; the image cache, the disk image and the checked VHD are derivations on top. The imager runs from its own root filesystem under bubblewrap inside the Nix sandbox. Docker is no longer needed, and neither is root.
+- **Lock file.** Nix needs the hash of every download before it makes it. `nix/lock.json` holds, per image, the digest its tag stood for and the hash of the download, and the hashes of the tools and add-on sources. `nix run .#lock` writes it. A tag is therefore pinned when it is locked, which the original design did not do: before, every build pulled whatever the tag stood for that day.
+- **Checks.** `nix flake check` replaces `make test` and `make test-docker`. The Terraform checks stay outside it (`nix run .#test-tf`), because Terraform downloads providers.
+- **Stale inputs.** The lists of system and add-on images are recorded in the lock, and each image download belongs to the Talos version whose `talosctl` wrote it. The VHD is only built if the lock agrees with what `talosctl` and the manifests name today and the committed manifests equal a fresh render, so a version bump without `nix run .#lock` stops the build instead of publishing an image with the old images.
+- **Private registries.** `nix run .#lock` uses the caller's Docker credentials. A sandboxed download on another machine reads credentials only from `/etc/nix/talos-azure-base/registry-auth/config.json`, if that machine exposes the directory to builds. That exposes the file to every build on that machine, so it is for throwaway CI runners only. The rule that nothing from the credentials may end up in the image still holds. The Docker-era tests of the credential path went with the scripts they tested (`test_build_guard.sh`, `test_build_creds.sh`); the check for a credential-helper config moved into the download step and is untested, like the rest of that path.
+- **Tool versions.** helm and kustomize come from nixpkgs, pinned by `flake.lock`, so `tools` is gone from `versions.json`. talosctl and the imager are still pinned by `talos` there.
+
+**What was verified.** The rendered manifests are byte-identical to the Docker-era ones apart from their header line. The image cache partition of a Nix-built VHD holds the same blobs as a Docker-built one, apart from the cosign signatures, and every blob in it matched its digest when checked by hand. On every VHD the build now compares the partition, file by file, with the downloads it was made from.
+
+**Designer's calls in this amendment.**
+
+1. `versions.json` stays JSON, as above.
+2. The machine config patches (`modules/talos-single-node/patches/*.yaml`) stay YAML files. Terraform reads them directly and the build does not use them.
+3. The rendered manifests stay committed in the module, since a pipeline consumes the module from git without Nix. `nix flake check` fails if they differ from a fresh render.
+4. Cosign signatures are no longer cached. They can be added to a registry after the image, which would change the hash of a download that is otherwise pinned. Nothing in the cluster verifies them.
+5. The image cache's OCI wrapping is written by the build, not by `talosctl images cache-create`, whose own wrapping embeds a timestamp. The per-image downloads still come from `cache-create`.
+6. Pull-request CI still builds a public test list (`tests/images.nix`), not `images.nix`.
+7. CI has no Nix binary cache yet. Which cache to use is the owner's choice.
+8. Terraform is the one unfree package the flake allows.
