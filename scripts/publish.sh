@@ -59,11 +59,10 @@ fi
 
 blob=talos-azure-base-$ver.vhd
 blob_url=https://$AZURE_STORAGE_ACCOUNT.blob.core.windows.net/$AZURE_STORAGE_CONTAINER/$blob
-gallery_version=(
+gallery=(
   --resource-group "$AZURE_RESOURCE_GROUP"
   --gallery-name "$AZURE_GALLERY_NAME"
   --gallery-image-definition "$AZURE_IMAGE_DEFINITION"
-  --gallery-image-version "$ver"
 )
 
 # run CMD...: run CMD, or with --dry-run print it, shell-quoted, on stdout.
@@ -77,24 +76,22 @@ run() {
   fi
 }
 
-# Exits 0 if the version exists, 1 if Azure reports it not found, and fails
-# on any other error (an auth failure must not read as "not found").
+# Exits 0 if the version exists and 1 if it does not. Counts the definition's
+# versions with that name, so no error text is matched: if the list itself
+# fails (no such gallery or definition, no access), az's message is shown and
+# the run stops before anything is uploaded.
 version_exists() {
-  local show=(az sig image-version show "${gallery_version[@]}" --query id --output tsv)
+  local list=(az sig image-version list "${gallery[@]}" --query "[?name=='$ver'] | length(@)" --output tsv)
   if [[ -n "$dry_run" ]]; then
-    run "${show[@]}"
+    run "${list[@]}"
     return 1
   fi
-  local err
-  if err=$(run "${show[@]}" 2>&1 >/dev/null); then
-    return 0
+  local count
+  if ! count=$(run "${list[@]}"); then
+    echo "cannot tell whether gallery image version $ver exists" >&2
+    exit 1
   fi
-  if [[ "$err" == *ResourceNotFound* ]]; then
-    return 1
-  fi
-  echo "$err" >&2
-  echo "cannot tell whether gallery image version $ver exists" >&2
-  exit 1
+  [[ "$count" != 0 ]]
 }
 
 if version_exists; then
@@ -106,7 +103,7 @@ echo "==> uploading $vhd to $blob_url" >&2
 run env AZCOPY_AUTO_LOGIN_TYPE=AZCLI azcopy copy "$REPO_ROOT/$vhd" "$blob_url" --blob-type PageBlob
 
 echo "==> creating gallery image version $ver" >&2
-run az sig image-version create "${gallery_version[@]}" \
+run az sig image-version create "${gallery[@]}" --gallery-image-version "$ver" \
   --location "$AZURE_LOCATION" \
   --os-vhd-storage-account "$AZURE_STORAGE_ACCOUNT" \
   --os-vhd-uri "$blob_url" \
