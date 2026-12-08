@@ -111,6 +111,10 @@ resource "azurerm_linux_virtual_machine" "this" {
   provision_vm_agent         = false
   allow_extension_operations = false
 
+  # Talos has no SSH, so the serial log is the only view of a failed first
+  # boot. Empty block: managed storage.
+  boot_diagnostics {}
+
   os_disk {
     caching              = "ReadWrite"
     storage_account_type = "Premium_LRS"

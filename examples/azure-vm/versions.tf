@@ -10,10 +10,6 @@ terraform {
       source  = "hashicorp/tls"
       version = "~> 4.4"
     }
-    talos = {
-      source  = "siderolabs/talos"
-      version = "~> 0.12.0"
-    }
   }
 }
 
