@@ -1,0 +1,6 @@
+# Directory on the OS disk for local-path-provisioner,
+# mounted at /var/mnt/local-path-provisioner.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: local-path-provisioner
+volumeType: directory

@@ -1,0 +1,16 @@
+# Run workloads on the single control-plane node, and drop the
+# exclude-from-external-load-balancers label so Cilium's node IPAM load
+# balancer uses it. Talos v1.14 cannot `$patch: delete` a single key that
+# contains dots, so the first document drops the generated labels and taints
+# and the second puts back the one label to keep.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  $patch: delete
+taints:
+  $patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node-role.kubernetes.io/control-plane: ""

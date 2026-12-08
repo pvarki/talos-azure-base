@@ -1,0 +1,5 @@
+# Use the image cache baked into the disk image.
+apiVersion: v1alpha1
+kind: ImageCacheConfig
+local:
+  enabled: true
