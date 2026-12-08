@@ -12,6 +12,11 @@ for m in cilium local-path-provisioner metrics-server; do
     sed 's/^/  /' "$P/manifests/$m.yaml"; } > "$T/inline-$m.yaml"
   args+=(--config-patch "@$T/inline-$m.yaml")
 done
+# The two certificate-SAN patches patches.tf generates for cert_sans.
+printf 'machine:\n  certSANs:\n  - test.example\n  - 203.0.113.10\n' >"$T/cert-sans-machine.yaml"
+printf 'apiVersion: v1alpha1\nkind: KubeAPIServerConfig\ncertExtraSANs:\n- test.example\n- 203.0.113.10\n' \
+  >"$T/cert-sans-apiserver.yaml"
+args+=(--config-patch "@$T/cert-sans-machine.yaml" --config-patch "@$T/cert-sans-apiserver.yaml")
 talosctl_c gen config test https://test.example:6443 --output-types controlplane \
   --kubernetes-version "$(version kubernetes)" --with-docs=false --with-examples=false \
   --output "$T/cp.yaml" "${args[@]}" >"$T/log" 2>&1 ||
@@ -35,5 +40,7 @@ assert_contains "$(doc KubeletConfig)" "serverTLSBootstrap: true" "kubelet servi
 vol=$(doc UserVolumeConfig)
 assert_contains "$vol" "name: local-path-provisioner" "user volume name"
 assert_contains "$vol" "volumeType: directory" "user volume is a directory"
+assert_contains "$(doc KubeAPIServerConfig)" "- 203.0.113.10" "kube-apiserver cert SANs"
+assert_contains "$cp" "certSANs:" "Talos API cert SANs"
 manifests=$(doc KubeInlineManifestConfig | grep -E '^name: ' | sort | tr '\n' ' ')
 assert_eq "name: cilium name: local-path-provisioner name: metrics-server " "$manifests" "inline manifests"
