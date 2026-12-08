@@ -224,7 +224,7 @@ Consequences the builder must handle:
 
 ### Cilium
 
-Rendered with `helm template` from chart 1.20.5 with these values. All but the last three come from the Talos Cilium guide. The last three give the k3s-like load balancer and keep the manifest free of secrets.
+Rendered with `helm template` from chart 1.20.5 with these values. All but the last four come from the Talos Cilium guide. Those four give the k3s-like load balancer, fit the operator to one node and keep the manifest free of secrets.
 
 - `ipam.mode=kubernetes`
 - `kubeProxyReplacement=true`
@@ -234,6 +234,7 @@ Rendered with `helm template` from chart 1.20.5 with these values. All but the l
 - `cgroup.autoMount.enabled=false`, `cgroup.hostRoot=/sys/fs/cgroup`
 - `nodeIPAM.enabled=true`
 - `defaultLBServiceIPAM=nodeipam`, so services with no `loadBalancerClass` get the node's address
+- `operator.replicas=1`, because the cluster has one node
 - Hubble off, so the rendered manifest contains no generated certificates
 
 Node IPAM gives a service the node's ExternalIP if the node has one, otherwise its InternalIP. On Azure the node only knows its private address, and Azure translates the public address to it, so a service ends up reachable on both. That matches how k3s ServiceLB behaves on the same VM.

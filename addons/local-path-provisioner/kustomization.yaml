@@ -58,5 +58,5 @@ patches:
               effect: NoSchedule
           containers:
           - name: helper-pod
-            image: docker.io/library/busybox:1.38.0
+            image: docker.io/library/busybox:{{busybox}}
             imagePullPolicy: IfNotPresent

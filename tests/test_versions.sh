@@ -5,7 +5,7 @@ assert_eq "v1.37.1" "$(version kubernetes)" "kubernetes pin"
 assert_eq "1.20.5" "$(version cilium)" "cilium pin"
 assert_eq "v0.0.38" "$(version local_path_provisioner)" "local-path pin"
 [[ "$(version image_version)" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "image_version must be three numbers"
-for k in metrics_server kubelet_serving_cert_approver tools.helm tools.kustomize; do
+for k in busybox metrics_server kubelet_serving_cert_approver tools.helm tools.kustomize; do
   [[ -n "$(version "$k")" ]] || fail "$k is not pinned"
 done
 for k in tools.helm tools.kustomize; do

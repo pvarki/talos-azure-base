@@ -12,6 +12,9 @@ assert_contains "$c" "localhost" "KubePrism host"
 assert_contains "$c" "7445" "KubePrism port"
 assert_not_contains "$c" "hubble-relay" "hubble is off"
 assert_not_contains "$c" "SYS_MODULE" "SYS_MODULE dropped"
+# one node, so one operator (its pod anti-affinity would strand a second)
+ops=$(awk '/^kind: Deployment$/{d=1} /^---/{d=0} d && /^  name: /{n=$2} d && n=="cilium-operator" && /^  replicas:/{print $2}' $M/cilium.yaml)
+assert_eq "1" "$ops" "cilium-operator replicas"
 # The agent mounts optional clustermesh secrets by key name (`- key: tls.key`)
 # on every render, so look for data entries and objects, not bare key names.
 for needle in "tls.key:" "ca.key:" "BEGIN CERTIFICATE" "PRIVATE KEY"; do
@@ -24,6 +27,7 @@ assert_contains "$l" "/var/mnt/local-path-provisioner" "provisioner path"
 assert_contains "$l" 'storageclass.kubernetes.io/is-default-class: "true"' "default class"
 assert_contains "$l" "pod-security.kubernetes.io/enforce: privileged" "namespace label"
 assert_contains "$l" "name: local-path" "storage class name"
+assert_contains "$l" "image: docker.io/library/busybox:$(version busybox)" "helper image pinned from versions.json"
 
 m=$(cat $M/metrics-server.yaml)
 assert_contains "$m" "kubelet-serving-cert-approver" "approver included"

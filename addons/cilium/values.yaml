@@ -34,3 +34,6 @@ defaultLBServiceIPAM: nodeipam
 # Hubble off, so the rendered manifest holds no generated certificates.
 hubble:
   enabled: false
+# One node: a second operator replica could never schedule (pod anti-affinity).
+operator:
+  replicas: 1
