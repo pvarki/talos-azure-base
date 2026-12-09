@@ -211,18 +211,20 @@ default, and bubblewrap then fails inside the Nix sandbox. Allow them with
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`; both
 workflows do this.
 
-Commands:
+Commands. `Taskfile.yml` gives each one a short name for
+[Task](https://taskfile.dev), and `task --list` shows them. The tasks only
+call the Nix commands, so Task is optional (`nix develop` has it):
 
-| Command | What it does |
-|---|---|
-| `nix build .#vhd` | Builds the image from `images.nix`. |
-| `nix flake check` | Everything that can be checked offline: the script tests, the machine config patches against the pinned `talosctl`, the committed manifests and the lock file being in step with their sources, and a whole image built from `tests/images.nix`. |
-| `nix run .#lock` | Updates `nix/lock.json` and links the downloads from `_out/downloads`. `-- --refresh` re-resolves every entry. |
-| `nix run .#render` | Writes the rendered add-on manifests into the module. |
-| `nix run .#test-tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. Not part of `nix flake check`, because Terraform downloads providers. |
-| `nix run .#publish -- vX.Y.Z` | Builds the image if needed and publishes it. Normally CI does this; see section 4. |
-| [docs/local-vm-test.md](docs/local-vm-test.md) | Not a command: the steps to boot the built image in a local QEMU VM and make it a cluster by hand, with no Azure. |
-| `nix develop` | A shell with `talosctl`, `helm`, `kustomize`, `terraform`, `tofu`, `az` and `azcopy`. `tests/run.sh` runs the script tests in it directly. |
+| Command | Task | What it does |
+|---|---|---|
+| `nix build .#vhd` | `task build` | Builds the image from `images.nix`. |
+| `nix flake check` | `task check` | Everything that can be checked offline: the script tests, the machine config patches against the pinned `talosctl`, the committed manifests and the lock file being in step with their sources, and a whole image built from `tests/images.nix`. |
+| `nix run .#lock` | `task lock` | Updates `nix/lock.json` and links the downloads from `_out/downloads`. `-- --refresh` re-resolves every entry. |
+| `nix run .#render` | `task render` | Writes the rendered add-on manifests into the module. |
+| `nix run .#test-tf` | `task test:tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. Not part of `nix flake check`, because Terraform downloads providers. |
+| `nix run .#publish -- vX.Y.Z` | `task publish -- vX.Y.Z` | Builds the image if needed and publishes it. Normally CI does this; see section 4. |
+| `nix run .#vm -- up` | `task vm:up` | Runs the built image as a single-node cluster in a local QEMU VM, with no Azure. Also `down`, `reset`, `destroy`, `status` and `env`; see [docs/local-vm-test.md](docs/local-vm-test.md). |
+| `nix develop` | | A shell with `talosctl`, `helm`, `kustomize`, `terraform`, `tofu`, `az`, `azcopy` and `task`. `tests/run.sh` runs the script tests in it directly. |
 
 Where things are:
 
@@ -234,6 +236,8 @@ Where things are:
 | `nix/lock.json` | Digests and hashes of every download. Written by `nix run .#lock`. |
 | `nix/image.nix`, `nix/manifests.nix`, `nix/sources.nix`, `nix/checks.nix` | The build. |
 | `flake.nix` | Wires the above into packages, commands and checks. |
+| `scripts/vm.sh` | The local test VM behind `nix run .#vm`. |
+| `Taskfile.yml` | Short task names for the commands. |
 
 ## 4. Versions and releases
 
@@ -523,9 +527,9 @@ the references untouched has not been confirmed yet (section 11).
 gallery, and the module has never run against a node.** The image build and
 its checks have run locally with Nix; the GitHub workflows have never run.
 The image has booted in a local QEMU VM and become a working cluster there,
-configured by hand with the module's patches and manifests;
-[docs/local-vm-test.md](docs/local-vm-test.md) has the steps and what they
-showed.
+configured with the module's patches and manifests by `nix run .#vm`;
+[docs/local-vm-test.md](docs/local-vm-test.md) has the commands and what the
+test showed.
 Everything Azure-facing was checked only offline: `terraform validate` and module tests with overridden resources under
 Terraform and OpenTofu, a dry run of the publish script, and validation of the
 machine config with `talosctl`. Treat the first run as a test, and work

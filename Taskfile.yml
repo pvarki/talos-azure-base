@@ -1,0 +1,73 @@
+# Short names for the Nix commands, so this repository is driven the same way
+# as the others. The tasks hold no logic: Nix does the work and the caching.
+# Arguments after `--` are passed on, for example
+# `task vm:up -- --memory 6144`.
+version: "3"
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
+
+  build:
+    desc: Build the image from images.nix into result/
+    cmds:
+      - nix build .#vhd {{.CLI_ARGS}}
+
+  check:
+    desc: Run every offline check, including a test image build
+    cmds:
+      - nix flake check -L {{.CLI_ARGS}}
+
+  lock:
+    desc: Bring nix/lock.json in step (-- --refresh re-resolves everything)
+    cmds:
+      - nix run .#lock -- {{.CLI_ARGS}}
+
+  render:
+    desc: Write the rendered add-on manifests into the Terraform module
+    cmds:
+      - nix run .#render
+
+  test:tf:
+    desc: Run the Terraform checks with terraform and with tofu
+    cmds:
+      - nix run .#test-tf
+
+  publish:
+    desc: Build and publish the image (-- [--dry-run] vX.Y.Z)
+    cmds:
+      - nix run .#publish -- {{.CLI_ARGS}}
+
+  vm:up:
+    desc: Create or start the local test VM and wait for the cluster
+    cmds:
+      - nix run .#vm -- up {{.CLI_ARGS}}
+
+  vm:down:
+    desc: Shut the local test VM down, keeping its disk
+    cmds:
+      - nix run .#vm -- down
+
+  vm:reset:
+    desc: Replace the local test VM's node with a fresh one
+    cmds:
+      - nix run .#vm -- reset {{.CLI_ARGS}}
+
+  vm:destroy:
+    desc: Stop the local test VM and delete everything it holds
+    cmds:
+      - nix run .#vm -- destroy
+
+  vm:status:
+    desc: Say whether the local test VM exists and runs
+    cmds:
+      - nix run .#vm -- status
+
+  vm:env:
+    desc: Print the exports that point talosctl and kubectl at the VM
+    silent: true
+    cmds:
+      - nix run .#vm -- env

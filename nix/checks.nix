@@ -69,6 +69,7 @@ in
           pkgs.e2fsprogs
           pkgs.gawk
           pkgs.diffutils
+          pkgs.cdrkit
         ];
       }
       ''

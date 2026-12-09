@@ -161,6 +161,25 @@
               ${atRoot}
               exec bash ${scripts}/scripts/test-tf.sh
             '';
+
+        # nix run .#vm -- up | down | reset | destroy | status | env
+        # The image as a cluster in a local QEMU VM. The script builds the
+        # image itself, and only for a new node, so `down` never waits for a
+        # build. See scripts/vm.sh and docs/local-vm-test.md.
+        vm =
+          app "vm" "Run the built image as a single-node cluster in a local QEMU VM"
+            [
+              sources.talosctl
+              pkgs.qemu_kvm
+              pkgs.cdrkit
+              pkgs.kubectl
+              pkgs.jq
+            ]
+            ''
+              ${atRoot}
+              export VM_FIRMWARE=${pkgs.OVMF.fd}/FV
+              exec bash ${scripts}/scripts/vm.sh "$@"
+            '';
       };
 
       checks.${system} = import ./nix/checks.nix {
@@ -194,6 +213,8 @@
           pkgs.terraform
           pkgs.azure-cli
           pkgs.azure-storage-azcopy
+          pkgs.go-task
+          pkgs.cdrkit
           pkgs.nixfmt
         ];
       };
