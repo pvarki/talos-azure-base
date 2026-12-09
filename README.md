@@ -9,8 +9,10 @@ what a k3s VM offers the platform: `LoadBalancer` services on the node's
 address, a default `local-path` storage class and metrics-server.
 
 > **Nothing here has run in Azure or on GitHub yet.** The image build and its
-> checks run locally. Booting the image, publishing it, the module and the two
-> workflows have only been checked offline. See
+> checks run locally, and the image has been booted and turned into a cluster
+> in a local QEMU VM ([docs/local-vm-test.md](docs/local-vm-test.md)). Booting
+> it in Azure, publishing it, the module and the two workflows have only been
+> checked offline. See
 > [Not yet verified in Azure](#11-not-yet-verified-in-azure) for the checklist
 > that proves them.
 
@@ -219,6 +221,7 @@ Commands:
 | `nix run .#render` | Writes the rendered add-on manifests into the module. |
 | `nix run .#test-tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. Not part of `nix flake check`, because Terraform downloads providers. |
 | `nix run .#publish -- vX.Y.Z` | Builds the image if needed and publishes it. Normally CI does this; see section 4. |
+| [docs/local-vm-test.md](docs/local-vm-test.md) | Not a command: the steps to boot the built image in a local QEMU VM and make it a cluster by hand, with no Azure. |
 | `nix develop` | A shell with `talosctl`, `helm`, `kustomize`, `terraform`, `tofu`, `az` and `azcopy`. `tests/run.sh` runs the script tests in it directly. |
 
 Where things are:
@@ -519,6 +522,10 @@ the references untouched has not been confirmed yet (section 11).
 **The image has never booted in Azure, nothing has been published to a
 gallery, and the module has never run against a node.** The image build and
 its checks have run locally with Nix; the GitHub workflows have never run.
+The image has booted in a local QEMU VM and become a working cluster there,
+configured by hand with the module's patches and manifests;
+[docs/local-vm-test.md](docs/local-vm-test.md) has the steps and what they
+showed.
 Everything Azure-facing was checked only offline: `terraform validate` and module tests with overridden resources under
 Terraform and OpenTofu, a dry run of the publish script, and validation of the
 machine config with `talosctl`. Treat the first run as a test, and work
