@@ -50,4 +50,9 @@ pkgs.runCommand "talos-addon-manifests"
       ] addons.metricsServer.patches
     } metrics-server/kustomization.yaml
     render metrics-server.yaml kustomize build metrics-server
+
+    # Plain YAML: the generator's `%YAML 1.1` and `---` lines dropped.
+    render runtime-class-kata.yaml sed '/^%YAML/d; /^---$/d' ${
+      (pkgs.formats.yaml { }).generate "runtime-class-kata.yaml" addons.runtimeClassKata
+    }
   ''

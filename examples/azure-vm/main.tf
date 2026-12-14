@@ -86,7 +86,8 @@ resource "azurerm_network_interface_security_group_association" "this" {
 # azurerm_linux_virtual_machine requires an admin credential. Talos has no SSH
 # and ignores it, so this key is a throwaway that is never used.
 resource "tls_private_key" "unused" {
-  algorithm = "ED25519"
+  algorithm = "RSA"
+  rsa_bits  = 4096
 }
 
 resource "azurerm_linux_virtual_machine" "this" {

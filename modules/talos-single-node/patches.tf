@@ -10,7 +10,7 @@ locals {
   ]
 
   manifest_patches = [
-    for m in ["cilium", "local-path-provisioner", "metrics-server"] : yamlencode({
+    for m in ["cilium", "local-path-provisioner", "metrics-server", "runtime-class-kata"] : yamlencode({
       apiVersion = "v1alpha1"
       kind       = "KubeInlineManifestConfig"
       name       = m

@@ -74,21 +74,35 @@ it. In short:
 2. The disk is a copy-on-write overlay on the VHD in the Nix store, so the
    built image is never changed and a reset is cheap.
 3. After boot the script does what the Terraform module does: it pushes the
-   full config (the base plus Cilium, local-path-provisioner and
-   metrics-server as inline manifests), bootstraps and fetches a kubeconfig.
+   full config (the base plus Cilium, local-path-provisioner, metrics-server
+   and the Kata RuntimeClass as inline manifests), bootstraps and fetches a
+   kubeconfig.
+4. On a new node, once every pod is ready, the script checks that
+   `talosctl get extensions` lists every system extension in
+   `extensions.nix`, and stops with the names of any that are missing. Each
+   `up` checks again until the check has passed once. After that a node
+   that is started again is not checked, as it may come from an image built
+   before the list changed.
 
-On a first boot Talos waits about three minutes for the Azure wire server,
-which does not exist here, and then carries on. Later boots skip that.
+A node on Azure asks two Azure servers about itself: the metadata server
+(`169.254.169.254`) and the wire server (`168.63.129.16`). On a first boot
+Talos holds the machine config back for three minutes if the wire server does
+not answer. [`scripts/vm-azure.sh`](../scripts/vm-azure.sh) answers for both,
+so the config is loaded in about a second. QEMU reaches it through two extra
+network cards, `eth1` and `eth2`, that carry nothing else; the node's own
+network is `eth0` as before. `azure.log` in the VM's directory lists the
+requests.
 
 Everything is kept in `_out/vmtest/`, which is git-ignored and holds the
 cluster's secrets. `serial.log` there is the VM's console.
 
 ## What it covers and what it does not
 
-Covered: the image boots, reads custom data, serves images from the image
-cache, and the module's patches and add-on manifests give a working cluster
-(Cilium, `LoadBalancer` on the node address, `local-path`, metrics-server,
-pod security defaults). A platform package can be deployed on top.
+Covered: the image boots, reads custom data, loads its system extensions,
+serves images from the image cache, and the module's patches and add-on
+manifests give a working cluster (Cilium, `LoadBalancer` on the node address,
+`local-path`, metrics-server, pod security defaults). A platform package can
+be deployed on top.
 
 Not covered:
 
@@ -151,3 +165,56 @@ Kubernetes v1.37.1).
   section 8). A full platform deploy reached 59 running pods in 6.7 GB of
   memory; only the components waiting for Let's Encrypt certificates did not
   become ready, as expected locally.
+
+Run on 2026-12-12 against image version 0.1.0 built with util-linux-tools,
+with Linkerd's CNI plugin (README section 8) installed by hand.
+
+- `up` passed its extension check: `talosctl get extensions` lists
+  `util-linux-tools` 2.42.2, and the host has `/usr/local/bin/nsenter` and
+  `iptables-nft`.
+- Cilium's socket load balancing is on for the host only:
+  `cilium-dbg status --verbose` shows `Socket LB: Enabled` with
+  `Socket LB Coverage: Hostns-only`.
+- Linkerd edge-26.12.3 with `cni-plugin` v1.7.2, installed in this order:
+
+  ```sh
+  linkerd install-cni --set repairController.enabled=true | kubectl apply -f -
+  # Linkerd edge needs the Gateway API CRDs before its control plane;
+  # `check --pre` fails without them.
+  linkerd install --crds --set installGatewayAPI=true | kubectl apply --server-side -f -
+  linkerd check --pre --linkerd-cni-enabled
+  linkerd install --linkerd-cni-enabled | kubectl apply -f -
+  ```
+
+  `linkerd check` and `linkerd check --proxy` passed, and a meshed client
+  called a meshed server over mTLS.
+- A restart of the Cilium agent pod made Cilium rewrite
+  `05-cilium.conflist` without Linkerd's entry; linkerd-cni put it back
+  within a second. Pods started after that passed Linkerd's network
+  validator.
+- [linkerd2#7945](https://github.com/linkerd/linkerd2/issues/7945)
+  (`cni.exclusive: false` breaking linkerd-cni on Talos) did not reproduce.
+
+Run on 2026-12-12 with Kata Containers 4.3.1 added to the image, and with
+gVisor before it.
+
+- `up` passed its extension check with `kata-containers` 4.3.1; the node has
+  `/dev/kvm` (QEMU's `-cpu host` passes nested virtualization through).
+- A pod with `runtimeClassName: kata` started with no machine config change.
+  `uname -r` in it shows the Kata guest kernel (6.18.56), not the node's.
+  An idle Kata pod costs about 170 MiB of node memory (MemAvailable and
+  `kubectl top node`), charged outside the pod's cgroup, and is Ready in
+  about 3 s against 1 s with runc.
+- With Linkerd in CNI mode (as above), meshed Kata pods never start: Kata
+  moves the pod's packets between `eth0` and its VM's tap with `tc mirred`,
+  below the iptables rules the CNI plugin writes in the pod's network
+  namespace, so Linkerd's network validator times out. Linkerd without its
+  CNI plugin (`cniEnabled=false`, `proxyInit.runAsRoot=true`,
+  `proxyInit.iptablesMode=nft`) meshed Kata and runc pods both ways over
+  mTLS; that puts a root init container with NET_ADMIN and NET_RAW in every
+  meshed pod.
+- gVisor (extension 20260831.0) was dropped: its pods need
+  `user.max_user_namespaces` raised on the host, and Linkerd's CNI plugin
+  cannot mesh them either (its network stack bypasses the pod namespace's
+  iptables;
+  [linkerd2#15611](https://github.com/linkerd/linkerd2/issues/15611)).

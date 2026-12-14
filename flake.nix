@@ -19,6 +19,9 @@
       versions = lib.importJSON ./versions.json;
       userImages = import ./images.nix;
       testImages = import ./tests/images.nix;
+      # Each name checked, and none listed twice (see nix/image.nix). `image`
+      # is given this list, but its checking function does not use it.
+      extensions = image.validateExtensions (import ./extensions.nix);
       addons = import ./nix/addons.nix { inherit versions; };
 
       # Written by `nix run .#lock`. Without it only that command works.
@@ -33,6 +36,7 @@
               addons = [ ];
             };
             images = { };
+            extensions = { };
           };
 
       sources = import ./nix/sources.nix {
@@ -61,6 +65,7 @@
           manifests
           userImages
           testImages
+          extensions
           ;
       };
 
@@ -72,6 +77,12 @@
           imager = sources.imagerSpec;
           talos = versions.talos;
           images = map image.validateRef (userImages ++ testImages);
+          # Each Talos release lists the extension builds made for it in the
+          # file image-digests of this image.
+          extensions = {
+            index = "ghcr.io/siderolabs/extensions:${versions.talos}";
+            names = extensions;
+          };
         }
       );
 
@@ -97,7 +108,8 @@
     in
     {
       packages.${system} = {
-        # The image to publish: result/azure-amd64.vhd and result/images.txt.
+        # The image to publish: result/azure-amd64.vhd, result/images.txt and
+        # result/extensions.txt.
         default = self.packages.${system}.vhd;
         vhd = image.vhd "base" userImages;
         # The same image compressed, as the imager writes it.
@@ -114,17 +126,21 @@
       apps.${system} = {
         # See nix/lock.sh.
         lock =
-          app "lock" "Bring nix/lock.json in step with images.nix, versions.json and nix/addons.nix"
+          app "lock"
+            "Bring nix/lock.json in step with images.nix, extensions.nix, versions.json and nix/addons.nix"
             [
               pkgs.jq
               pkgs.crane
               pkgs.gnutar
               pkgs.gnused
+              pkgs.findutils
+              pkgs.util-linux
             ]
             ''
               export LOCK_SPEC=${lockSpec}
               export FETCH_IMAGE=${./nix/fetch-image.sh}
               export FETCH_ROOTFS=${./nix/fetch-rootfs.sh}
+              export FETCH_EXTENSION=${./nix/fetch-extension.sh}
               exec bash ${./nix/lock.sh} "$@"
             '';
 
@@ -178,7 +194,31 @@
             ''
               ${atRoot}
               export VM_FIRMWARE=${pkgs.OVMF.fd}/FV
+              # The extensions a new node must have, by the names
+              # `talosctl get extensions` gives them: without `siderolabs/`.
+              export VM_EXTENSIONS=${
+                lib.escapeShellArg (lib.concatMapStringsSep " " (lib.removePrefix "siderolabs/") extensions)
+              }
               exec bash ${scripts}/scripts/vm.sh "$@"
+            '';
+
+        # nix run .#azure-test -- ip | up | status | env | destroy
+        # A one-off test node in Azure made with `az` alone, from the image
+        # uploaded into a managed disk. `az` comes from the environment, as
+        # for publish. See scripts/azure-test.sh.
+        azure-test =
+          app "azure-test" "Run the built image as a one-off test node in Azure"
+            [
+              sources.talosctl
+              pkgs.kubectl
+              pkgs.jq
+              pkgs.curl
+              pkgs.openssh
+              pkgs.azure-storage-azcopy
+            ]
+            ''
+              ${atRoot}
+              exec bash ${scripts}/scripts/azure-test.sh "$@"
             '';
       };
 

@@ -41,6 +41,15 @@ in
     # Services without a loadBalancerClass get the node's address (k3s-like).
     nodeIPAM.enabled = true;
     defaultLBServiceIPAM = "nodeipam";
+    # Linkerd's CNI plugin adds itself to Cilium's CNI config. With the default
+    # (true) Cilium takes over /etc/cni/net.d and drops that entry:
+    # https://linkerd.io/2-edge/features/cni/
+    cni.exclusive = false;
+    # With kube-proxy replacement, socket load balancing in pods hands the
+    # Linkerd proxy pod IPs instead of Service IPs. That bypasses Linkerd's
+    # Service-based load balancing and request routing (mTLS still works):
+    # https://linkerd.io/2-edge/reference/cluster-configuration/
+    socketLB.hostNamespaceOnly = true;
     # Hubble off, so the rendered manifest holds no generated certificates.
     hubble.enabled = false;
     # One node: a second operator replica could never schedule (pod anti-affinity).
@@ -120,4 +129,24 @@ in
   # that on. kubelet-serving-cert-approver signs off the kubelets' CSRs.
   # Both upstream manifests are used as they are.
   metricsServer.patches = [ ];
+
+  # The RuntimeClass for the Kata Containers extension in the image
+  # (extensions.nix), whose containerd runtime handler is `kata`: each pod
+  # runs in its own lightweight VM (Cloud Hypervisor). The VM's own memory is
+  # charged outside the pod's cgroup, so the scheduler only reserves it
+  # through `overhead`: about 170 MiB per idle pod was measured on a node
+  # (2026-12-12), plus a margin. The CPU figure is Sidero's suggestion. A pod opts in with
+  # `runtimeClassName: kata`; every other pod keeps the default runtime.
+  # Remove it if Kata ever leaves extensions.nix: pods asking for it would
+  # then fail to start.
+  runtimeClassKata = {
+    apiVersion = "node.k8s.io/v1";
+    kind = "RuntimeClass";
+    metadata.name = "kata";
+    handler = "kata";
+    overhead.podFixed = {
+      memory = "200Mi";
+      cpu = "250m";
+    };
+  };
 }

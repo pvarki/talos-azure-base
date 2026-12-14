@@ -22,7 +22,7 @@ tasks:
       - nix flake check -L {{.CLI_ARGS}}
 
   lock:
-    desc: Bring nix/lock.json in step (-- --refresh re-resolves everything)
+    desc: Bring nix/lock.json in step (-- --refresh re-resolves everything, --jobs N downloads N at a time)
     cmds:
       - nix run .#lock -- {{.CLI_ARGS}}
 

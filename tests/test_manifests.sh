@@ -6,6 +6,8 @@ M=modules/talos-single-node/manifests
 c=$(cat $M/cilium.yaml)
 assert_contains "$c" "kube-proxy-replacement" "cilium replaces kube-proxy"
 assert_contains "$c" "nodeipam" "node IPAM is the default LB IPAM"
+assert_contains "$c" 'cni-exclusive: "false"' "cilium leaves /etc/cni/net.d to linkerd-cni"
+assert_contains "$c" 'bpf-lb-sock-hostns-only: "true"' "socket LB stays in the host namespace for Linkerd"
 assert_contains "$c" "localhost" "KubePrism host"
 assert_contains "$c" "7445" "KubePrism port"
 assert_not_contains "$c" "hubble-relay" "hubble is off"

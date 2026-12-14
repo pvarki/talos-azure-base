@@ -19,6 +19,7 @@ let
     fileset = lib.fileset.unions [
       ../scripts
       ../tests
+      ./lock.sh
       ../versions.json
       ../modules/talos-single-node/patches
       ../modules/talos-single-node/manifests
@@ -51,6 +52,33 @@ let
     "every image of the test build is locked" = lib.all (ref: lock.images ? ${ref}) (
       image.imageList testImages
     );
+    "an extension name is accepted" = !fails (image.validateExtension "siderolabs/util-linux-tools");
+    "an extension of another owner is rejected" = fails (image.validateExtension "example/tools");
+    "an extension without its owner is rejected" = fails (image.validateExtension "util-linux-tools");
+    "an extension with a registry is rejected" = fails (
+      image.validateExtension "ghcr.io/siderolabs/util-linux-tools"
+    );
+    "an extension with a tag is rejected" = fails (
+      image.validateExtension "siderolabs/util-linux-tools:2.42.2"
+    );
+    "an extension missing from the lock stops the build" =
+      fails (image.extensionFor "siderolabs/not-locked").drvPath;
+    "different extensions are accepted" =
+      !fails (
+        image.validateExtensions [
+          "siderolabs/a"
+          "siderolabs/b"
+        ]
+      );
+    "an extension listed twice is rejected" = fails (
+      image.validateExtensions [
+        "siderolabs/a"
+        "siderolabs/b"
+        "siderolabs/a"
+      ]
+    );
+    "a bad name in the list is rejected" = fails (image.validateExtensions [ "example/tools" ]);
+    "extensions.nix validates" = !fails (image.validateExtensions (import ../extensions.nix));
   };
   failed = lib.attrNames (lib.filterAttrs (_: ok: !ok) expectations);
 
@@ -87,7 +115,13 @@ in
   manifests = image.manifestsInStep;
   lock = image.lockInStep;
 
-  # The image reference rules, and that both image lists are fully locked.
+  # The profile the image is built from is still the imager's own `azure`
+  # profile, apart from what is ours on purpose; see `imagerProfile` in
+  # nix/image.nix.
+  profile = image.profileInStep;
+
+  # The image reference and extension name rules, and that both image lists
+  # are fully locked.
   image-refs =
     assert lib.assertMsg (
       failed == [ ]
@@ -103,7 +137,8 @@ in
         nativeBuildInputs = [ pkgs.nixfmt ];
       }
       ''
-        nixfmt --check ${../flake.nix} ${../images.nix} ${../tests/images.nix} ${./.}/*.nix
+        nixfmt --check ${../flake.nix} ${../images.nix} ${../extensions.nix} ${../tests/images.nix} \
+          ${./.}/*.nix
         touch $out
       '';
 }

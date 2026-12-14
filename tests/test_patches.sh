@@ -8,7 +8,7 @@ rm -rf "$T"; mkdir -p "$T"
 trap 'rm -rf "$T"' EXIT
 
 args=(); for f in $P/patches/*.yaml; do args+=(--config-patch "@$f"); done
-for m in cilium local-path-provisioner metrics-server; do
+for m in cilium local-path-provisioner metrics-server runtime-class-kata; do
   { printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: %s\nmanifest: |\n' "$m"
     sed 's/^/  /' "$P/manifests/$m.yaml"; } > "$T/inline-$m.yaml"
   args+=(--config-patch "@$T/inline-$m.yaml")
@@ -48,4 +48,9 @@ assert_contains "$vol" "volumeType: directory" "user volume is a directory"
 assert_contains "$(doc KubeAPIServerConfig)" "- 203.0.113.10" "kube-apiserver cert SANs"
 assert_contains "$cp" "certSANs:" "Talos API cert SANs"
 manifests=$(doc KubeInlineManifestConfig | grep -E '^name: ' | sort | tr '\n' ' ')
-assert_eq "name: cilium name: local-path-provisioner name: metrics-server " "$manifests" "inline manifests"
+assert_eq "name: cilium name: local-path-provisioner name: metrics-server name: runtime-class-kata " \
+  "$manifests" "inline manifests"
+rc=$(cat $P/manifests/runtime-class-kata.yaml)
+assert_contains "$rc" "kind: RuntimeClass" "Kata RuntimeClass"
+assert_contains "$rc" "handler: kata" "Kata runtime handler"
+assert_contains "$rc" "memory: 200Mi" "Kata VM memory overhead"

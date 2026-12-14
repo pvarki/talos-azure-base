@@ -11,6 +11,8 @@
 # Commands:
 #   up       Create the VM if there is none, start it and wait until the
 #            cluster is ready. On a stopped VM it just starts it again.
+#            A new node must then have every extension in extensions.nix;
+#            every `up` checks that until it has passed once.
 #   down     Shut the VM down. The disk keeps the cluster.
 #   reset    Throw the node away and bring up a fresh one from the current
 #            image, patches and manifests, with the same cluster secrets.
@@ -30,9 +32,11 @@
 # looks for Azure custom data: an ovf-env.xml file on a UDF-formatted CD. The
 # script puts the base machine config there. After that it does what the
 # Terraform module does: push the full config (the base plus the add-on
-# manifests), bootstrap, fetch a kubeconfig. Talos also waits about three
-# minutes for the Azure wire server on a first boot; there is none here, and
-# it carries on without it.
+# manifests), bootstrap, fetch a kubeconfig.
+#
+# A node on Azure also asks two Azure servers about itself, and on a first
+# boot waits three minutes for one of them. vm-azure.sh answers for both,
+# through two extra network cards that carry nothing else (see `boot`).
 #
 # Everything lives in _out/vmtest (or $VM_DIR): the cluster secrets, the
 # configs, the CD and the disk, which is a copy-on-write overlay on the VHD
@@ -53,11 +57,11 @@ die() {
 say() { echo "vm: $*" >&2; }
 
 name=talos-vmtest
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=scripts/talos-config.sh
+source "$here/talos-config.sh"
 module=modules/talos-single-node
 dir=${VM_DIR:-_out/vmtest}
-# The module's budget for the base config; Azure's limit for custom data is
-# 64 KiB after base64.
-custom_data_max=49152
 
 [[ -d $module && -f versions.json ]] || die "run this from the repository root"
 [[ -n $dir && $dir != / ]] || die "VM_DIR is not usable: [$dir]"
@@ -130,45 +134,8 @@ print_env() {
 # 127.0.0.1 goes into the certificates because the node is reached through
 # port forwards on localhost.
 make_config() {
-  local f m kubernetes patches=() manifests=()
+  make_talos_config "$dir" vmtest https://127.0.0.1:6443 127.0.0.1 127.0.0.1
   mkdir -p "$dir/cd"
-  [[ -f $dir/secrets.yaml ]] || talosctl gen secrets -o "$dir/secrets.yaml" >&2
-
-  cat >"$dir/patch-localhost.yaml" <<'EOF'
-machine:
-  certSANs:
-    - 127.0.0.1
----
-apiVersion: v1alpha1
-kind: KubeAPIServerConfig
-certExtraSANs:
-  - 127.0.0.1
-EOF
-  for f in "$module"/patches/*.yaml; do patches+=(--config-patch "@$f"); done
-  patches+=(--config-patch "@$dir/patch-localhost.yaml")
-  for m in cilium local-path-provisioner metrics-server; do
-    {
-      printf 'apiVersion: v1alpha1\nkind: KubeInlineManifestConfig\nname: %s\nmanifest: |\n' "$m"
-      sed 's/^/  /' "$module/manifests/$m.yaml"
-    } >"$dir/inline-$m.yaml"
-    manifests+=(--config-patch "@$dir/inline-$m.yaml")
-  done
-
-  kubernetes=$(jq -er .kubernetes versions.json)
-  gen() {
-    talosctl gen config vmtest https://127.0.0.1:6443 \
-      --with-secrets "$dir/secrets.yaml" --kubernetes-version "$kubernetes" \
-      --with-docs=false --with-examples=false --force "$@" >&2
-  }
-  gen --output-types controlplane --output "$dir/base.yaml" "${patches[@]}"
-  gen --output-types controlplane --output "$dir/full.yaml" "${patches[@]}" "${manifests[@]}"
-  gen --output-types talosconfig --output "$dir/talosconfig"
-  t config endpoint 127.0.0.1
-  t config node 127.0.0.1
-  talosctl validate --config "$dir/base.yaml" --mode cloud >&2
-  (($(stat -c %s "$dir/base.yaml") <= custom_data_max)) ||
-    die "base.yaml is larger than $custom_data_max bytes, too large for custom data"
-
   cat >"$dir/cd/ovf-env.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <Environment xmlns="http://schemas.dmtf.org/ovf/environment/1" xmlns:oe="http://schemas.dmtf.org/ovf/environment/1" xmlns:wa="http://schemas.microsoft.com/windowsazure" xmlns:i="http://www.w3.org/2001/XMLSchema-instance">
@@ -197,10 +164,12 @@ make_node() {
     "$dir/disk.qcow2" "$disk"
   install -m 644 "$VM_FIRMWARE/OVMF_VARS.fd" "$dir/vars.fd"
   rm -f "$dir/bootstrapped" "$dir/kubeconfig" "$dir/serial.log"
+  # Removed once the node's extensions have passed check_extensions.
+  touch "$dir/extensions-unchecked"
 }
 
 boot() {
-  local abs http=8080 https=8443 floor
+  local abs http=8080 https=8443 floor azure
   [[ -r /dev/kvm && -w /dev/kvm ]] || die "/dev/kvm is not usable by this user"
   if [[ -n $real_ports ]]; then
     http=80
@@ -210,6 +179,16 @@ boot() {
       die "ports 80 and 443 need: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80"
   fi
   abs=$(cd "$dir" && pwd)
+  # The two Azure servers the node asks on a first boot, answered by
+  # vm-azure.sh so that it does not wait three minutes for them. QEMU only
+  # hands an address to a program if the address is in the network of the
+  # card, so each server gets a card of its own. `restrict` keeps a default
+  # route and DNS off those cards. QEMU splits the command at spaces.
+  [[ "$BASH$here$abs" != *[[:space:]\'\"\\]* ]] ||
+    die "the path of this repository or of $dir has a space, a quote or a backslash in it"
+  azure="$BASH $here/vm-azure.sh $abs/azure.log"
+  azure=${azure//,/,,}
+  : >"$abs/azure.log"
   qemu-system-x86_64 -name "$name" -machine q35,accel=kvm -cpu host -smp "$cpus" -m "$memory" \
     -drive "if=pflash,format=raw,readonly=on,file=$VM_FIRMWARE/OVMF_CODE.fd" \
     -drive "if=pflash,format=raw,file=$abs/vars.fd" \
@@ -220,6 +199,10 @@ boot() {
     -device scsi-cd,drive=cd,bus=scsi0.0 \
     -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:50000-:50000,hostfwd=tcp:127.0.0.1:6443-:6443,hostfwd=tcp:127.0.0.1:$http-:80,hostfwd=tcp:127.0.0.1:$https-:443" \
     -device virtio-net-pci,netdev=n0 \
+    -netdev "user,id=imds,net=169.254.169.0/24,restrict=on,guestfwd=tcp:169.254.169.254:80-cmd:$azure" \
+    -device virtio-net-pci,netdev=imds \
+    -netdev "user,id=wire,net=168.63.129.0/24,restrict=on,guestfwd=tcp:168.63.129.16:80-cmd:$azure" \
+    -device virtio-net-pci,netdev=wire \
     -display none -serial "file:$abs/serial.log" \
     -monitor "unix:$abs/monitor.sock,server,nowait" -pidfile "$abs/qemu.pid" -daemonize
   vm_pid >/dev/null || die "QEMU did not start"
@@ -231,11 +214,25 @@ talos_up() { vm_pid >/dev/null && t version; }
 node_ready() { k get nodes | grep -q ' Ready'; }
 pods_ready() { k wait --for=condition=Ready pods --all "$@" --timeout=10s; }
 
+# Fails unless the node has every extension in extensions.nix. The vm app
+# puts their names, as the node lists them, in VM_EXTENSIONS.
+check_extensions() {
+  local have name missing=()
+  have=$(t get extensions -o json | jq -r .spec.metadata.name) ||
+    die "could not list the node's extensions; try: talosctl get extensions"
+  for name in $VM_EXTENSIONS; do
+    grep -qxF -- "$name" <<<"$have" || missing+=("$name")
+  done
+  ((${#missing[@]} == 0)) ||
+    die "the node lacks the extensions.nix extension(s) ${missing[*]}; it has [${have//$'\n'/ }]"
+  say "extensions present: ${VM_EXTENSIONS:-none listed}"
+}
+
 # Push the full config and bootstrap on a new node, then wait for the cluster.
 bring_up() {
   local first=
   [[ -f $dir/bootstrapped ]] || first=1
-  say "waiting for Talos${first:+ (about three minutes on a first boot)}"
+  say "waiting for Talos"
   wait_until 600 talos_up ||
     die "Talos did not answer; see $dir/serial.log$(vm_pid >/dev/null || echo ' (QEMU has exited)')"
   if [[ -n $first ]]; then
@@ -255,6 +252,14 @@ bring_up() {
     wait_until 420 pods_ready -n kube-system ||
       say "not every kube-system pod is ready yet; try: kubectl get pods -A"
   fi
+  # A new node is checked, and checked again on every `up` until it passes,
+  # so a failed check is never followed by "ready". After that it is not
+  # checked, nor is a node made by an older vm.sh: either may come from an
+  # image built before extensions.nix changed.
+  if [[ -f $dir/extensions-unchecked ]]; then
+    check_extensions
+    rm "$dir/extensions-unchecked"
+  fi
   k get nodes >&2
   say "ready. To use it from this shell:"
   print_env
@@ -271,6 +276,7 @@ not_running() { ! vm_pid >/dev/null; }
 case $cmd in
   up)
     : "${VM_FIRMWARE:?is not set; run this as: nix run .#vm -- up}"
+    : "${VM_EXTENSIONS?is not set; run this as: nix run .#vm -- up}"
     if [[ -f $dir/disk.qcow2 ]] && ((${#new_node_options[@]})); then
       say "${new_node_options[*]} ignored: the node exists; \`reset\` makes a new one"
     fi
@@ -284,6 +290,7 @@ case $cmd in
     ;;
   reset)
     : "${VM_FIRMWARE:?is not set; run this as: nix run .#vm -- reset}"
+    : "${VM_EXTENSIONS?is not set; run this as: nix run .#vm -- reset}"
     kill_vm
     rm -f "$dir/disk.qcow2"
     make_node
@@ -297,8 +304,8 @@ case $cmd in
     fi
     say "shutting down"
     t shutdown --wait=false >/dev/null 2>&1 || true
-    wait_until 150 not_running || {
-      say "still running after 150 s; ending QEMU"
+    wait_until 120 not_running || {
+      say "still running after 120 s; ending QEMU"
       kill_vm
     }
     say "stopped; the disk is kept"

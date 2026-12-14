@@ -1,5 +1,94 @@
 {
+  "extensions": {
+    "siderolabs/kata-containers": {
+      "digest": "sha256:dfd94e726b0ca516c198881c296d2f2fbce75ceb97244f3c1bdbba065bafd23e",
+      "hash": "sha256-gjvQ+Mw6PYBMk3eoA9loQIWLbydOnzYkaEpZyejPSeE=",
+      "image": "ghcr.io/siderolabs/kata-containers:4.3.1",
+      "talos": "v1.14.7"
+    },
+    "siderolabs/util-linux-tools": {
+      "digest": "sha256:f93f23e96b28e00228cf9a006a15c1648bd5975be989adb1bee6c05c046001a1",
+      "hash": "sha256-kaitRmslPPiEZF5miBy5m9eCLJlmesNP8OZ0wL9mfwo=",
+      "image": "ghcr.io/siderolabs/util-linux-tools:2.42.2",
+      "talos": "v1.14.7"
+    }
+  },
   "images": {
+    "cr.l5d.io/linkerd/controller:stable-2.14.10": {
+      "digest": "sha256:65bed6a346b259cb1ff04420ee296afa28c38cb3e789ce285e5987f039dddf45",
+      "hash": "sha256-VHiAsL1hW5OHoK3PQlmKx46JAnTTl6etSSsvCD3qrlI=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/extension-init:v0.1.0": {
+      "digest": "sha256:b8ba1fd91a39b23948b91d894b6a8ea26228802bf43578dafa71d46ce0737f56",
+      "hash": "sha256-wlfzfnWijXiGvg5Oj8Zh8eQf8oSOXq5azqDFvRmfjCc=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/metrics-api:stable-2.14.10": {
+      "digest": "sha256:f957d9ba63d4beeeb8ae26c685e0051863d46929c905e95b683ad868ad02ea2e",
+      "hash": "sha256-UHbxoPejmDmz/bZx3UIT2Wteyw9EUM6xx1LR/dbyGNA=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/policy-controller:stable-2.14.10": {
+      "digest": "sha256:763ccb8651e3ba93507732205c18b8dc2d15da94b4f5d04e8683c3f92f0c5ebe",
+      "hash": "sha256-PQxye32vxdWUHsIN74itvLuDOsPvQSNF9dj5Nvt0zpM=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/proxy-init:v2.2.3": {
+      "digest": "sha256:1075bc22a4a8f0852311dc84c9db0552f1245d07fe4fdebd4bc6cf4566bcbc76",
+      "hash": "sha256-UWBw849TsnE0FAHVCEOIXJ8aaNoqUvgwuSUh1OhW72Y=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/proxy:stable-2.14.10": {
+      "digest": "sha256:7876cee0717575ebc39d2b7cfd701e0df28a809bcb2cf4974716a0bce1ce32cb",
+      "hash": "sha256-L8BSCyWeyAzgGYyd7+gM+v/Pmqk8jqpfbwLDI1gC69U=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/tap:stable-2.14.10": {
+      "digest": "sha256:292dbbaef38b8df708a9604aaa6ebca6021fe0277b0fb911d5ea0511371ea2e7",
+      "hash": "sha256-N9fOpdRacz3jUL/sP/G4pNLN+30cLcxXF0KXeT6f+8I=",
+      "talos": "v1.14.7"
+    },
+    "cr.l5d.io/linkerd/web:stable-2.14.10": {
+      "digest": "sha256:29ee05e331c0aeeaf65159c2d25c84066342e7e3b05dec56e4ab49c14d9e31b1",
+      "hash": "sha256-DMAFVXNV3yS35+cqvvfWns4XBtkiXwp0lqkYFNwksQo=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/adorsys/keycloak-config-cli:6.5.1-24": {
+      "digest": "sha256:29155dbe41a0ed686d452d034c9e1160aef29a449cd642118f670b374a32034d",
+      "hash": "sha256-kft/1hb1RbAD+VJEyH+TzcoL7y/aynQnmY33c+JjNXA=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/bluenviron/mediamtx:1.22.1": {
+      "digest": "sha256:6f34ff2cb70de9822abf090b51e9a99cebf90f763b764e2364931df9cc27219a",
+      "hash": "sha256-sOYAsgg3E+MChPVKEX2ecHlSRXMecqziVkF8lNV5Nr0=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/grafana/alloy:v1.21.2": {
+      "digest": "sha256:89a5a320168387336b9ac3c850609c3ba7757eadd4ae5f1d819deb35e9854b18",
+      "hash": "sha256-p1CVxWxPScf+x60bv4F3YvJF6fcT/mze4VOWKQGk+tE=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/grafana/grafana:12.4.16": {
+      "digest": "sha256:982fa6bf18cc38280a30bf08c3b673486067d4805b25a9d4756688a689a993c7",
+      "hash": "sha256-cUBvgj/lqQEV7TdZNcPNOkaMUKHzimuJj2Hl1fZD7Nc=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/grafana/loki-canary:3.7.2": {
+      "digest": "sha256:93751140d6c5cdfb3b07587b10ff262861c9b86c0f2935a418b12e0407cf0d0f",
+      "hash": "sha256-RQqHwIUKiPm8XDDumdGppQ3pXQeYY+BDpu+9Frux4aQ=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/grafana/loki:3.7.2": {
+      "digest": "sha256:191d4fdfb7264f16989f0a57f320872620a5a7c2ceeec6229212c4190ec49b86",
+      "hash": "sha256-Pe5i1t2N/fKgyBZUTqT4NX2CoolsKA4TuHXlXMkhUi0=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/kiwigrid/k8s-sidecar:2.7.3": {
+      "digest": "sha256:694950d736c8b532eba4006527ccbdac98fefc9f30b3346ba2de50b6cad91c94",
+      "hash": "sha256-fCN7Z+99z3e2n/gjtXGQ9UIWmN2eFgQmtI4uHlGGlro=",
+      "talos": "v1.14.7"
+    },
     "docker.io/library/busybox:1.38.0": {
       "digest": "sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4",
       "hash": "sha256-yx4XIa6Ch7xxL+DFJCaVti9euAcnsa8g1R9gT5Pv7tI=",
@@ -8,6 +97,31 @@
     "docker.io/library/nginx:1.29-alpine": {
       "digest": "sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de",
       "hash": "sha256-mZ8E+GNwtfnu4k7GiHftfa5MBJpXE3XJoEGIOuZtmUo=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/library/traefik:v3.7.19": {
+      "digest": "sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4",
+      "hash": "sha256-IpGENO7P6aATrrQxhy9cwBhsEjwtaBsXbYf22n9KD4w=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/livekit/livekit-server:v1.13.11": {
+      "digest": "sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20",
+      "hash": "sha256-FcOaFIgW7zy8DLtw1QGTR2ueaG/5AhU0Y/KVFrNWyR4=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/mumblevoip/mumble-server:v1.5.939": {
+      "digest": "sha256:2373aaf071dfcea95b0d45bc2ddf6c10318674a313a7e4816e826e9ba4bca942",
+      "hash": "sha256-RsFmviekIPUcZtBZW4wY2veqvqWmJFpTnoRKd7PwsSE=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/nginxinc/nginx-unprivileged:1.31-alpine": {
+      "digest": "sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e",
+      "hash": "sha256-O2/FOpjZNhqxr9Nv/50naoruSLfayw0ffO2ldaDaRKY=",
+      "talos": "v1.14.7"
+    },
+    "docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim": {
+      "digest": "sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7",
+      "hash": "sha256-X23d3KBvZMz9gMS1lvxQ7Zi4Eg0kPnZY062Qg6QEVZs=",
       "talos": "v1.14.7"
     },
     "docker.io/rancher/local-path-provisioner:v0.0.38": {
@@ -20,9 +134,139 @@
       "hash": "sha256-ZYjJCL90GzcoLgypmJz/IiNjWEk1FcL4ifVUQxNI90Y=",
       "talos": "v1.14.7"
     },
+    "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2": {
+      "digest": "sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913",
+      "hash": "sha256-DQM5w0Q/675UBSlxSjqeJ4+f11TfQOkT0flAeNGD+Yk=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/cloudnative-pg/postgis:15.20-3.7.0-standard-trixie": {
+      "digest": "sha256:20db2fc3ab8ea99f4c2614d4607e621cb73a5ed8a6e0868890db9c0a5223b994",
+      "hash": "sha256-wbSCPGKDMJPqWIsCco1T1PF7YxAq8g3GEJ2m25p+5O4=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/cloudnative-pg/postgis:18.7-3.7.0-standard-trixie": {
+      "digest": "sha256:23bb0a0610506376dc5cd62d08957b0bf2ce4860a425efc6a72a74b540737557",
+      "hash": "sha256-k8vPDhfKEDpTmnR5o2apXckKB/dYE2mixUgmhFWpizU=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie": {
+      "digest": "sha256:1c9eaa2c2ac01df8deb789cd992f50d5814fa5b47e97e9ee83849638bd62c93f",
+      "hash": "sha256-HlNlYGUFWgXPdioElJk66LU9e8IW+Mh1OdVTfbQG19A=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/element-hq/lk-jwt-service:0.9.0": {
+      "digest": "sha256:d210fd778ba38b7e42e6fc64e8a24a7d66ccc3b938fb20d73bd713224af2dfea",
+      "hash": "sha256-qBuutoDNlwrs4BIxH5eKW4EPHXBVDJqb8MSW5dP0qOA=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/external-secrets/external-secrets:v2.15.0": {
+      "digest": "sha256:6888f243e5f8f7592c6d7fae2a5547c9e33531441b47b53807b9093b25a00e31",
+      "hash": "sha256-YY7aZTbsVEZ7EZr75y8j4o11JvHpL6Wj4a8OUCDiIXo=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/grafana/grafana-operator:v5.22.2": {
+      "digest": "sha256:d45fc24e8f43d83286d81625ee8d919d0fc88255a6500b63f68d7966a4f9e9af",
+      "hash": "sha256-51xJxHsVgjiILbuqfVmyhIvuNi4NMbBRlXlwRd6jthE=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/jkroepke/access-log-exporter:0.3.13": {
+      "digest": "sha256:69df8765d183b0ad7331cdb735b252ed520dd6d33c25d912630050c614fde13d",
+      "hash": "sha256-ajYRk2rpvk7JW2D6FnpZu5+MilTGfMH7VThRqyBifHU=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/battlelog-api:1.1.2-261205": {
+      "digest": "sha256:fb2ab88ddb97df84c16dc2d46961a3c86ba483c42a6ccba6d03dd2b1ef3c75b9",
+      "hash": "sha256-ssbCXTApf1tF+JAT+4JlBpRE771TxM8fps8TQpr5VWc=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/cryptpad-integration:2.1.0-261211": {
+      "digest": "sha256:768c1bb80b4450e542a4548bff2de361fabf4973fefff9bd809edfa9d24108bf",
+      "hash": "sha256-tjktbHJsRhpAau8a5qlIUSoZBAkJH8raG7gpqA/dAYc=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/cryptpad-server:2026.10.0-261211": {
+      "digest": "sha256:e678e0c7c87f1796175dea9b5c6184f961241bfe649b4cbc9729aea3d8c3ab51",
+      "hash": "sha256-4aLiISNCNROze5pFN/IUhlSND/9cnmtMbGCYNLqeI1c=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/keycloak-server:24.0.7-261205": {
+      "digest": "sha256:18de035e7f558a4e2232beca788f30688e2cc95776d58d868583ff7c6d86f5b9",
+      "hash": "sha256-ylUJFBQXMFMpydo8qJRukX834jL4DK0bgC6kAxF7zuo=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/mas-server:1.0.1-261205": {
+      "digest": "sha256:19466837e826f93b634b37598b12df40548832ba5123a804c784c919abb11e1b",
+      "hash": "sha256-MqNV/6CUkmgX3wXtt07v+iOaVxMO1P11sblDzMy8R+I=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/matrix-integration:1.5.1-261205": {
+      "digest": "sha256:d7f57610be558482ff8ec79c0ba4633a344ff5ff073eaadb1ab9515c39b3ca87",
+      "hash": "sha256-yaiMHf4iVG3OxpBYJPI4I32SKpjmOviZHqeM6gvKK0w=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/mediamtx-integration:1.7.3-261205": {
+      "digest": "sha256:c046795e9b44ecde44f676a0a3debc3e649cee8ad99d54824944868d2c3d09c5",
+      "hash": "sha256-QJY1ImZc/5iYP++fCyZaHCk/JVqVlFrTSPZj/tzzQwA=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/mumble-integration:1.1.0-261125": {
+      "digest": "sha256:bee5f602c6bcaae322390334e56d9bfd077a160973714a4accfc99163c62e534",
+      "hash": "sha256-3CpU0UyXHboGhsy5SrrVIIozZcmF1qVTuKs7NAAW6IE=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/openldap-server:2.5.15-261206": {
+      "digest": "sha256:3277612497830d5649fdf8d4d5d02228814e0c22cbd079a5b23433cd8d35ffd6",
+      "hash": "sha256-wZIRnQJFUGBwfJ6VUJERTTB2AQxk1DHQfIgHSrQNl+E=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/rasenmaeher-api:1.23.2-261206@sha256:f049bca622d57fd7299709f8693c6f45fd3c45f01ba535f8b10a27f3b1fcb0f7": {
+      "digest": "sha256:f049bca622d57fd7299709f8693c6f45fd3c45f01ba535f8b10a27f3b1fcb0f7",
+      "hash": "sha256-6dRszH6H7ZX6BxF4dTKOZpktN0x8pkLQAMF7fQk9MEE=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/rasenmaeher-default-ui:2.8.0-261210": {
+      "digest": "sha256:79200aea62d8d75d31b1495caf9a33cd595c6beeec37ec96686d13446626cdcf",
+      "hash": "sha256-Qn6aAvJqQ1VXa0dxEg9Mnq6zBNbWyXS0NsZ7NZp//0M=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/rasenmaeher-fdf-ui:2.8.0-261210": {
+      "digest": "sha256:04df16491ab049c37b2e9228f16698dcd7c4dfd55a9426acc925a350592e7476",
+      "hash": "sha256-Jec2y7PpNcXktd9/neHp7wlkiqnoX3UYNAyg5dnPARA=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/synapse-server:1.2.1-261027": {
+      "digest": "sha256:2e4c3e62bd517055b4e4e240e1c94631e9eca02c971d2f71c6c2cefb2705e350",
+      "hash": "sha256-nn0HR+40cCLnjAkhu41W26VkKqjLsrLJcOAtZHJh39A=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/tak-integration:1.20.0-261206@sha256:063d728887f7b0833237f32e72ec2273e6a0c87168fa8f11051f4b9ac2d33faf": {
+      "digest": "sha256:063d728887f7b0833237f32e72ec2273e6a0c87168fa8f11051f4b9ac2d33faf",
+      "hash": "sha256-byaajGRl4h2nWi9aKMH34ipEid6/sgky1asivtOyoyo=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/tak-server:5.9.24-261206": {
+      "digest": "sha256:4405156be63215dbf77a7df4469f011f88d167b2078931541a8225295e767a5c",
+      "hash": "sha256-cwMo+M6xK/M3DG285pKLu2snzyGo1Zfk744LjjrIFbk=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/traefik-plugin:1.0.1-261009": {
+      "digest": "sha256:a3fcafd109f7a3763a790b0a8fa2be01df42c663c55bb9a5215a372749ed2582",
+      "hash": "sha256-CzHqNwc0Ei3K63QsscnpBJtXRrjG6rpC6+cI1/suVqQ=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/pvarki/voice-gateway-server:1.0.1-261028": {
+      "digest": "sha256:5acf462a9423174a6f30ee52c24ea7de1114afd1b7e23f038b4fc50f43cbe8a9",
+      "hash": "sha256-iuBCQzQioS3mGJxf5HVO9emjCcIHs03uwkjrv/p8Aq8=",
+      "talos": "v1.14.7"
+    },
     "ghcr.io/siderolabs/kubelet:v1.37.1": {
       "digest": "sha256:3777bdaaa352e1f425dff9d8868a970923c66d0629bad16f935c41018a83d9d8",
       "hash": "sha256-eh5gLVrA2YpWSvTsfLJlRvEdryV6969yB5tuynH5rKo=",
+      "talos": "v1.14.7"
+    },
+    "ghcr.io/stakater/reloader:v1.4.25": {
+      "digest": "sha256:db8b1818f5da373ab85c05b30220fcae80a9ac0532052e6d68a6a5999111f18f",
+      "hash": "sha256-N1W7gJWYtbAUy4aa0byc6RXYovy96LVD2W06x2YlAHg=",
       "talos": "v1.14.7"
     },
     "quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7": {
@@ -38,6 +282,61 @@
     "quay.io/cilium/operator-generic:v1.20.5@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4": {
       "digest": "sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4",
       "hash": "sha256-XDZ/wwlsSUyhv6tCkZbFcA26XK//oNQe0dDrXuh/mW4=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/cert-manager-acmesolver:v1.21.3": {
+      "digest": "sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7",
+      "hash": "sha256-59mpqAmDBqKp44xNK1IyHoJo71tr+z/aktkxSrfGwaU=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/cert-manager-cainjector:v1.21.3": {
+      "digest": "sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f",
+      "hash": "sha256-w/HmSivNoly8xE8t4u87A+y3VSC2c4fQajrZ/tnVCCI=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/cert-manager-controller:v1.21.3": {
+      "digest": "sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc",
+      "hash": "sha256-i0QbuwkIE8V4fNX77hvG0bvFTi6+t9CjLsbKcFWxLoA=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/cert-manager-webhook:v1.21.3": {
+      "digest": "sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
+      "hash": "sha256-4itA4oSDn0PaNR3ASpoMRTNYyZAC5jS7nEq+0H8tuKA=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/trust-manager:v0.20.2": {
+      "digest": "sha256:c446258c1ac5bcd0558802dd8db2ef490d6ecdaff4b9c9aa7e45ac73f35b20e5",
+      "hash": "sha256-m6QqKPodgFtilSHvFGLNfQsoPJXaGtVLw23ogRohyQs=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/jetstack/trust-pkg-debian-bookworm:20230311-deb12u1.2": {
+      "digest": "sha256:f9a6f14926da740c2831a738393f061b22594ec5d47ff55f68b1f59cfb9bf543",
+      "hash": "sha256-ZQQpEEYbgnoD7snGSHysowxBNhdIW8989heC43/4ZHA=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/prometheus-operator/prometheus-config-reloader:v0.91.0": {
+      "digest": "sha256:7d9e4eea5f1139e602508871f422b0116c60e87c662f3dcd234d5ab60cd0d8c1",
+      "hash": "sha256-LcHwYLII1nVVOA2C2jJY+lQVs7h1iH1xzmMkD42h5VI=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/prometheus-operator/prometheus-operator:v0.91.0": {
+      "digest": "sha256:9e53e13139218aca79ee000172de73355e9174ef2904585bfad9497fc71aae2d",
+      "hash": "sha256-Aap8rZ8r6dts2fkEpCbmEcaGXdg8oh3GM0B4MjJrSj4=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/prometheus/alertmanager:v0.35.1": {
+      "digest": "sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",
+      "hash": "sha256-OY48/9po1G0PaAIr4Dn6i5z6Bfv+hc0lgEO5F98Jlm0=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/prometheus/node-exporter:v1.12.1": {
+      "digest": "sha256:1b4e4438faca4dd7e001dd445d161a4a2091b0fededa84093b3a8dfeae1f1be0",
+      "hash": "sha256-LS8J2ZkYWEV69GQ4arE69N6lHLSzOUiKvE5ZFBqcViM=",
+      "talos": "v1.14.7"
+    },
+    "quay.io/prometheus/prometheus:v3.11.3": {
+      "digest": "sha256:c0b857aead0d5793aa566adb8f49a9983d6f6031652098759d521a330cfa050f",
+      "hash": "sha256-hHXYDsR+6xxbfjH+EyxV9zVTNdqO3B3FeHW/LzbwfSk=",
       "talos": "v1.14.7"
     },
     "registry.k8s.io/coredns/coredns:v1.14.7": {
@@ -63,6 +362,11 @@
     "registry.k8s.io/kube-scheduler:v1.37.1": {
       "digest": "sha256:b6e2474a6c20309f0df1e7337364281fda95c6a0722259ba7f032a1e177d3f29",
       "hash": "sha256-WVTXgB/bRgAZ/tXrq7zeJ6uzbYZ/zqOXC4EIwG8rONQ=",
+      "talos": "v1.14.7"
+    },
+    "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.19.1": {
+      "digest": "sha256:85108987d044b18a098126732f98602df408888c0f7d456241f5abefb9744bc1",
+      "hash": "sha256-VVgcPBcRE3eWwZq3Ph0rfPegveSaRvsPjYPuTBdGc5o=",
       "talos": "v1.14.7"
     },
     "registry.k8s.io/metrics-server/metrics-server:v0.9.1": {

@@ -83,14 +83,14 @@ image separately: an image is downloaded once and reused by every later build
 until its lock entry changes, and changing one line of `images.nix` downloads
 one image.
 
-`nix run .#lock` brings the lock in step with `images.nix`, `versions.json`
-and `nix/addons.nix`. It resolves and downloads only what is new, leaves the
-other entries alone, drops entries nothing uses any more, and adds what it
-downloaded to the Nix store, so the build that follows does not download it
-again. It also links the downloads from `_out/downloads`, which keeps
-`nix store gc` from deleting them; remove that link to let them go. A build
-stops and says so if an image is not locked, or if the lock no longer matches
-`versions.json` or the add-ons.
+`nix run .#lock` brings the lock in step with `images.nix`, `extensions.nix`,
+`versions.json` and `nix/addons.nix`. It resolves and downloads only what is
+new, leaves the other entries alone, drops entries nothing uses any more, and
+adds what it downloaded to the Nix store, so the build that follows does not
+download it again. It also links the downloads from `_out/downloads`, which
+keeps `nix store gc` from deleting them; remove that link to let them go. A
+build stops and says so if an image is not locked, or if the lock no longer
+matches `extensions.nix`, `versions.json` or the add-ons.
 
 Three consequences:
 
@@ -149,6 +149,61 @@ A Nix binary cache that holds the image downloads avoids all of this: a
 machine that can read the cache never contacts the registry. Such a cache
 holds the private images' layers, so it must be as private as the registry.
 
+### System extensions
+
+Talos has no package manager: a program that Talos itself lacks reaches the
+host as a system extension, built into the image. The image has two:
+
+- `siderolabs/util-linux-tools`, for `/usr/local/bin/nsenter`, which Linkerd's
+  CNI plugin runs on the host (section 8).
+- `siderolabs/kata-containers`, a sandboxed container runtime: Kata runs
+  each pod in its own lightweight VM with its own kernel. A pod opts in with
+  `runtimeClassName: kata` (the module creates that RuntimeClass, an add-on
+  manifest rendered from `nix/addons.nix`); every other pod keeps the
+  default runtime. The VM (Cloud Hypervisor) runs on KVM, so the node needs nested
+  virtualization: an Azure size that offers it (the example's
+  `Standard_D4s_v5` does) and a VM without Trusted Launch (the image is
+  Gen2 without it). An idle Kata pod costs about 170 MiB of node memory
+  beyond its containers and starts about 2 s slower than a normal one; the
+  RuntimeClass declares 200 MiB and 250m CPU of overhead so the scheduler
+  counts it. Linkerd's CNI plugin cannot mesh Kata pods: Kata moves the
+  pod's packets to its VM below the iptables rules the plugin writes, so
+  the pod fails Linkerd's network check and never starts. Run Kata pods
+  unmeshed (`linkerd.io/inject: disabled`) while Linkerd runs in CNI mode.
+
+`extensions.nix` lists them by name:
+
+```nix
+[
+  "siderolabs/util-linux-tools"
+  "siderolabs/kata-containers"
+]
+```
+
+To add one, add its name as Sidero Labs writes it, run `nix run .#lock`, and
+open a pull request with both `extensions.nix` and `nix/lock.json`. Only the
+official extensions of
+[siderolabs/extensions](https://github.com/siderolabs/extensions) can be
+added: the build refuses a name that is not `siderolabs/<name>`. Some need
+more than the name: an extension that brings a kernel module needs the module
+loaded with `machine.kernel.modules`, and one that runs a service needs an
+`ExtensionServiceConfig`, each added as a machine config patch in
+`modules/talos-single-node/patches/`.
+
+There is no version to pick. Each Talos release publishes a build of every
+extension made for it, listed in the image
+`ghcr.io/siderolabs/extensions:<talos version>`. `nix run .#lock` looks each
+name up there for the `talos` version in `versions.json`, and records the
+image, its digest and the hash of the download in `nix/lock.json`. A name
+that release does not have stops it with an error. After a Talos version
+change it looks them all up again. A build and `nix flake check` stop if the
+lock and `extensions.nix` disagree.
+
+`result/extensions.txt` lists the extensions of a build, and
+`talosctl get extensions` those of a node. `nix run .#vm -- up` checks that a
+new local test node has every one. Like the rest of the image, a new
+extension reaches a cluster only with a new VM (section 10).
+
 ## 3. Build locally
 
 Prerequisites: Linux on x86-64 and [Nix](https://nixos.org) with flakes
@@ -165,16 +220,18 @@ What lands in `result/` (a link into the Nix store):
 |---|---|
 | `result/azure-amd64.vhd` | The disk image: a fixed VHD, ready to upload. Sparse on disk. |
 | `result/images.txt` | Every image that went into the cache, one per line. |
+| `result/extensions.txt` | The system extensions built in, one `image:tag@digest` per line. |
 
 The build is a chain of Nix derivations, each cached on its own:
 
-1. One download per container image, and one for each tool and add-on source,
-   pinned in `nix/lock.json`.
+1. One download per container image and per system extension, and one for
+   each tool and add-on source, pinned in `nix/lock.json`.
 2. The add-on manifests, rendered with helm and kustomize from
    `nix/addons.nix`.
 3. The image cache: the downloads merged into the layout the Talos imager
    reads.
-4. The disk image. The imager runs from its own root filesystem in a
+4. The disk image, with the system extensions built in. The imager runs from
+   its own root filesystem in a
    [bubblewrap](https://github.com/containers/bubblewrap) container inside
    the Nix sandbox, with no network.
 5. The VHD: decompressed and checked. It must be a fixed VHD with a virtual
@@ -218,8 +275,8 @@ call the Nix commands, so Task is optional (`nix develop` has it):
 | Command | Task | What it does |
 |---|---|---|
 | `nix build .#vhd` | `task build` | Builds the image from `images.nix`. |
-| `nix flake check` | `task check` | Everything that can be checked offline: the script tests, the machine config patches against the pinned `talosctl`, the committed manifests and the lock file being in step with their sources, and a whole image built from `tests/images.nix`. |
-| `nix run .#lock` | `task lock` | Updates `nix/lock.json` and links the downloads from `_out/downloads`. `-- --refresh` re-resolves every entry. |
+| `nix flake check` | `task check` | Everything that can be checked offline: the script tests, the machine config patches against the pinned `talosctl`, the committed manifests and the lock file being in step with their sources, the profile the image is built from against the imager's own, and a whole image built from `tests/images.nix`. |
+| `nix run .#lock` | `task lock` | Updates `nix/lock.json` and links the downloads from `_out/downloads`. `-- --refresh` re-resolves every entry. Images download 8 at a time; `-- --jobs N` changes that. |
 | `nix run .#render` | `task render` | Writes the rendered add-on manifests into the module. |
 | `nix run .#test-tf` | `task test:tf` | `fmt`, `validate` and the module tests, under both `terraform` and `tofu`. Not part of `nix flake check`, because Terraform downloads providers. |
 | `nix run .#publish -- vX.Y.Z` | `task publish -- vX.Y.Z` | Builds the image if needed and publishes it. Normally CI does this; see section 4. |
@@ -231,6 +288,7 @@ Where things are:
 | Path | What it holds |
 |---|---|
 | `images.nix` | The images to pre-load. |
+| `extensions.nix` | The system extensions to build in. |
 | `versions.json` | Every version. Terraform reads it too, which is why it is JSON. |
 | `nix/addons.nix` | The add-on settings: Cilium's Helm values and the kustomize patches. |
 | `nix/lock.json` | Digests and hashes of every download. Written by `nix run .#lock`. |
@@ -268,6 +326,12 @@ To release:
    `modules/talos-single-node/manifests/`. `nix build .#vhd` and
    `nix flake check` both stop if the lock or the committed manifests are
    out of step with `versions.json` and `nix/addons.nix`.
+   After a change of `talos`, also run `nix flake check`. Its `profile`
+   check compares the profile the image is built from (`imagerProfile` in
+   `nix/image.nix`, a copy of the imager's own `azure` profile) with the new
+   imager's, and fails with the difference, such as a new boot loader, disk
+   format, disk size or input path. Bring `imagerProfile` in step before you
+   release; the build itself does not run this check.
 3. Merge, then tag the commit and push the tag:
 
    ```sh
@@ -344,9 +408,10 @@ How configuration reaches the node, in two steps:
    The pipeline sets it on the VM. The node configures itself on first boot,
    and from then on the Talos API on port 50000 accepts only clients holding
    the cluster's certificate. The VM is never reachable unconfigured.
-2. The module pushes the full config, with the Cilium, local-path-provisioner
-   and metrics-server manifests, over the authenticated Talos API, bootstraps
-   the node, fetches the kubeconfig and waits for the cluster to be healthy.
+2. The module pushes the full config, with the Cilium, local-path-provisioner,
+   metrics-server and Kata RuntimeClass manifests, over the authenticated Talos
+   API, bootstraps the node, fetches the kubeconfig and waits for the cluster
+   to be healthy.
 
 A minimal call, with the VM it configures:
 
@@ -488,6 +553,22 @@ metadata:
 Separately from pod security: the Talos kernel has nftables only, no legacy
 iptables. Linkerd must be rendered with `proxyInit.iptablesMode: nft`, or its
 init container fails with `iptables who? (do you need to insmod?)`.
+
+The cluster is ready for Linkerd's CNI plugin (`linkerd2-cni`), which replaces
+that init container. The image has util-linux-tools, which gives the host the
+`nsenter` the plugin runs, and Cilium is set to leave the CNI config directory
+to it (`cni.exclusive: false`) and to skip socket load balancing in pods
+(`socketLB.hostNamespaceOnly: true`). For the Linkerd install on Talos:
+
+- The `linkerd2-cni` chart defaults are right: `iptablesMode: nft`,
+  `/etc/cni/net.d` and `/opt/cni/bin`.
+- Install linkerd-cni before the control plane, and set `cniEnabled: true` on
+  the control plane.
+- The `linkerd-cni` namespace needs no pod security label here, as the cluster
+  enforces none. If you enforce a level, it needs `privileged`.
+- Set `repairController.enabled: true`. A Cilium restart rewrites its CNI
+  config and drops the Linkerd entry until linkerd-cni puts it back; pods
+  started in between fail validation, and the repair controller restarts them.
 
 ## 9. Deploy the platform
 
@@ -654,6 +735,19 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   `metrics-server`, `kubelet-serving-cert-approver`, CoreDNS and the
   control plane) is `Running`, and there is no `kube-proxy` or
   `kube-flannel` pod.
+- [ ] **The image's system extensions are loaded.** On the first Azure boot
+  of each new image: `talosctl get extensions` and
+  `talosctl list /usr/local/bin`.
+  Pass: every name in `extensions.nix` is listed without `siderolabs/`, at
+  the version in that build's `result/extensions.txt` (today
+  `util-linux-tools` `2.42.2`, `kata-containers` `4.3.1`), and `/usr/local/bin`
+  has `nsenter`.
+- [ ] **A Kata pod runs.** First confirm the node can run VMs:
+  `talosctl list /dev/kvm`. Then
+  `kubectl run kata-test --image=docker.io/library/nginx:1.29-alpine --restart=Never --overrides='{"spec":{"runtimeClassName":"kata"}}'`
+  and `kubectl exec kata-test -- uname -r`.
+  Pass: `/dev/kvm` exists, the pod is `Running`, and `uname -r` prints the
+  Kata guest's kernel, not the node's (`talosctl version` shows that one).
 - [ ] **The image cache serves the system and add-on images.**
   `talosctl logs registryd`.
   Pass: the log shows the cache serving the Kubernetes system images
@@ -666,7 +760,7 @@ definition is `talos-azure-base` unless you changed `image_definition_name`.
   80 to yourself first, since the example allows only 50000 and 6443:
   `az network nsg rule create -g <rg> --nsg-name <name> -n http-test --priority 120 --direction Inbound --access Allow --protocol Tcp --destination-port-ranges 80 --source-address-prefixes <admin_cidr>`.
   Then:
-  `kubectl create deployment nginx --image=docker.io/library/nginx:1.29-alpine && kubectl expose deployment nginx --type=LoadBalancer --port=80`,
+  `kubectl create deployment nginx --image=docker.io/nginxinc/nginx-unprivileged:1.31-alpine && kubectl expose deployment nginx --type=LoadBalancer --port=80 --target-port=8080`,
   `kubectl get service nginx`,
   `curl -sI http://$(terraform output -raw public_ip)/`.
   Pass: `EXTERNAL-IP` is `10.0.1.10`; `curl` returns `HTTP/1.1 200 OK`;
