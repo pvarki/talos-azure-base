@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Usage: scripts/check-vhd.sh FILE
+# Usage: scripts/check-vhd.sh [--plain] FILE
 # Verifies FILE is a VHD that Azure accepts and that carries the image cache:
 # a fixed VHD (512-byte `conectix` footer with disk type 2), a virtual size
 # (file size minus the footer) that is a multiple of 1 MiB, and a GPT
-# partition named IMAGECACHE. On success prints the IMAGECACHE partition size
-# in bytes and exits 0; otherwise prints one line per failed property to
+# partition named IMAGECACHE (absent with --plain). Prints the cache size
+# in bytes (zero for plain). Otherwise prints one line per failed property to
 # stderr and exits 1.
 set -euo pipefail
 
-(($# == 1)) || { echo "usage: $0 FILE" >&2; exit 2; }
+plain=false
+if [[ ${1:-} == --plain ]]; then plain=true; shift; fi
+(($# == 1)) || { echo "usage: $0 [--plain] FILE" >&2; exit 2; }
 file=$1
 
 if [[ ! -f "$file" || ! -r "$file" ]]; then
@@ -33,10 +35,14 @@ fi
 # sfdisk warns about the backup GPT header not being at the end (the footer
 # follows it); those warnings are expected and dropped.
 cache=$(sfdisk --json "$file" 2>/dev/null |
-  jq -r 'first(.partitiontable as $t | $t.partitions[]?
-          | select(.name == "IMAGECACHE") | .size * $t.sectorsize) // empty' \
+  jq -er '.partitiontable | select(.label == "gpt" and (.partitions | length > 0)) |
+          .sectorsize * ([.partitions[] | select(.name == "IMAGECACHE") | .size] | add // 0)' \
   2>/dev/null) || cache=
 if [[ -z "$cache" ]]; then
+  errors+=("$file has no readable GPT")
+elif [[ "$plain" == true && "$cache" != 0 ]]; then
+  errors+=("$file unexpectedly contains IMAGECACHE")
+elif [[ "$plain" == false && "$cache" == 0 ]]; then
   errors+=("$file has no GPT partition named IMAGECACHE")
 fi
 

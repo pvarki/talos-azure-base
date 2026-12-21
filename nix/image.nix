@@ -2,6 +2,7 @@
 # image cache, and one per system extension, all handed to the Talos imager.
 {
   pkgs,
+  arch,
   lib,
   versions,
   lock,
@@ -25,6 +26,7 @@ let
   # Nix setting `extra-sandbox-paths`. See the README.
   registryAuth = "/etc/nix/talos-azure-base/registry-auth";
 
+  hashFor = entry: if arch == "arm64" then entry.arm64Hash or (throw relock) else entry.hash;
   relock = "run `nix run .#lock` and commit the result";
 in
 rec {
@@ -99,7 +101,7 @@ rec {
         {
           outputHashMode = "recursive";
           outputHashAlgo = "sha256";
-          outputHash = entry.hash;
+          outputHash = hashFor entry;
           nativeBuildInputs = [
             sources.talosctl
             pkgs.jq
@@ -118,7 +120,7 @@ rec {
             fi
             export DOCKER_CONFIG=${registryAuth}
           fi
-          bash ${./fetch-image.sh} ${lib.escapeShellArg pullRef} $out
+          bash ${./fetch-image.sh} ${lib.escapeShellArg pullRef} $out ${arch}
         '';
 
   # One system extension, as an OCI image layout the imager reads from a
@@ -140,7 +142,7 @@ rec {
         {
           outputHashMode = "recursive";
           outputHashAlgo = "sha256";
-          outputHash = entry.hash;
+          outputHash = hashFor entry;
           nativeBuildInputs = [ pkgs.crane ];
           SSL_CERT_FILE = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
           impureEnvVars = lib.fetchers.proxyImpureEnvVars;
@@ -148,21 +150,22 @@ rec {
         }
         ''
           export HOME=$TMPDIR
-          bash ${./fetch-extension.sh} ${lib.escapeShellArg ref} $out
+          bash ${./fetch-extension.sh} ${lib.escapeShellArg ref} $out ${arch}
         '';
 
   # The per-image caches merged and wrapped the way `talosctl images
   # cache-create` writes its "oci" layout, which is what the imager reads: an
   # OCI image whose single gzip layer is the merged tree.
-  imageCache =
-    name: refs:
+  imageCache = name: refs: mergeCaches name (map imageCacheFor refs);
+  mergeCaches =
+    name: caches:
     pkgs.runCommand "talos-${name}-image-cache.oci"
       {
         nativeBuildInputs = [
           pkgs.jq
           pkgs.pigz
         ];
-        caches = map imageCacheFor refs;
+        inherit caches;
       }
       ''
         # A tree of links, so no image is copied before it is packed. Images
@@ -212,7 +215,7 @@ rec {
           schemaVersion: 2, mediaType: "application/vnd.oci.image.index.v1+json",
           manifests: [{
             mediaType: "application/vnd.oci.image.manifest.v1+json", size: $manifest_size, digest: $manifest,
-            platform: {architecture: "amd64", os: "linux"},
+            platform: {architecture: "${arch}", os: "linux"},
             artifactType: "application/vnd.oci.image.config.v1+json"
           }]
         }' >$out/index.json
@@ -241,16 +244,16 @@ rec {
   # 11736711168), so the printed value would make the disk about 3 GiB larger.
   # The check compares both profiles as printed, so it covers diskSize too.
   imagerProfile = {
-    arch = "amd64";
+    inherit arch;
     platform = "azure";
     secureboot = false;
     name = "Talos";
     version = versions.talos;
     input = {
-      kernel.path = "/usr/install/amd64/vmlinuz";
-      initramfs.path = "/usr/install/amd64/initramfs.xz";
-      sdStub.path = "/usr/install/amd64/systemd-stub.efi";
-      sdBoot.path = "/usr/install/amd64/systemd-boot.efi";
+      kernel.path = "/usr/install/${arch}/vmlinuz";
+      initramfs.path = "/usr/install/${arch}/initramfs.xz";
+      sdStub.path = "/usr/install/${arch}/systemd-stub.efi";
+      sdBoot.path = "/usr/install/${arch}/systemd-boot.efi";
       baseInstaller.imageRef = "ghcr.io/siderolabs/installer-base:${versions.talos}";
       imageCache.ociPath = "/image-cache.oci";
       systemExtensions = map (ext: {
@@ -264,7 +267,7 @@ rec {
         diskSize = 8 * 1024 * 1024 * 1024;
         diskFormat = "vhd";
         diskFormatOptions = "subformat=fixed,force_size";
-        bootloader = "dual-boot";
+        bootloader = if arch == "arm64" then "sd-boot" else "dual-boot";
       };
       outFormat = ".zst";
     };
@@ -326,6 +329,9 @@ rec {
         locked = builtins.toJSON {
           inherit (lock) lists;
           images = lib.attrNames lock.images;
+          arm64 = builtins.all (entry: entry ? arm64Hash) (
+            map (ref: lock.images.${ref} or { }) (imageList [ ]) ++ lib.attrValues lock.extensions
+          );
           extensions = lock.extensions or { };
         };
         wanted = lib.concatLines wanted;
@@ -341,6 +347,7 @@ rec {
           echo "nix/lock.json is out of date ($1): run \`nix run .#lock\` and commit" >&2
           exit 1
         }
+        jq -e '.arm64' $lockedPath >/dev/null || stale "ARM64 images or extensions"
         diff <(jq -r '.lists.system[]' $lockedPath) ${imageLists}/system.txt || stale "system images"
         diff <(jq -r '.lists.addons[]' $lockedPath) ${imageLists}/addons.txt || stale "add-on images"
         diff <(jq -r '.images[]' $lockedPath | sort) <(sort $wantedPath) || stale "locked images"
