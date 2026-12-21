@@ -71,3 +71,30 @@ tasks:
     silent: true
     cmds:
       - nix run .#vm -- env
+
+  azure:ip:
+    desc: Reserve the Azure test node's public address and print it
+    silent: true
+    cmds:
+      - nix run .#azure-test -- ip
+
+  azure:up:
+    desc: Create the one-off Azure test node from the built image and wait for the cluster
+    cmds:
+      - nix run .#azure-test -- up
+
+  azure:status:
+    desc: List the Azure resources the test node uses
+    cmds:
+      - nix run .#azure-test -- status
+
+  azure:env:
+    desc: Print the exports that point talosctl and kubectl at the Azure test node
+    silent: true
+    cmds:
+      - nix run .#azure-test -- env
+
+  azure:destroy:
+    desc: Delete the Azure test node and everything it made, secrets included
+    cmds:
+      - nix run .#azure-test -- destroy

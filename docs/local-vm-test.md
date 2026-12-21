@@ -107,8 +107,9 @@ be deployed on top.
 Not covered:
 
 - Azure itself: Gen2 boot on Hyper-V, the gallery, the wire server, real
-  network addresses. Section 11 of the [README](../README.md) is still the
-  checklist for those.
+  network addresses. [azure-verification.md](azure-verification.md) is the
+  checklist for those, and `nix run .#azure-test` makes a one-off node in
+  Azure (see the [README](../README.md#test-nodes)).
 - The Terraform module and provider. The script repeats what the module
   does.
 - Anything that needs the node to be reachable from the internet. The VM sits
@@ -118,7 +119,7 @@ Not covered:
 
 ## Checks
 
-The cluster checks in section 11 of the [README](../README.md#cluster-checks)
+The [cluster checks](azure-verification.md#cluster-checks)
 apply as they are once the exports are set. The quick ones:
 
 ```sh
@@ -137,8 +138,8 @@ only inside the VM. Once something listens on ports 80 and 443 of the node,
 it answers on the host through the forwards, for example
 `curl http://127.0.0.1:8080/`. On the bare cluster nothing does.
 
-To deploy a platform package, run `zarf package deploy` as in section 9 of
-the README, in a shell with the exports set.
+To deploy a platform package, run `zarf package deploy` as in
+[Deploy the platform](../README.md#deploy-the-platform), in a shell with the exports set.
 
 ## What the test has shown
 
@@ -161,13 +162,12 @@ Kubernetes v1.37.1).
 - The data partition grew to fill a 60 GB disk.
 - A restarted VM has the node and its system pods ready again in about a
   minute and a half.
-- Linkerd runs once its chart sets `proxyInit.iptablesMode: nft` (README
-  section 8). A full platform deploy reached 59 running pods in 6.7 GB of
+- Linkerd runs once its chart sets `proxyInit.iptablesMode: nft` ([Linkerd](../README.md#linkerd)). A full platform deploy reached 59 running pods in 6.7 GB of
   memory; only the components waiting for Let's Encrypt certificates did not
   become ready, as expected locally.
 
 Run on 2026-12-12 against image version 0.1.0 built with util-linux-tools,
-with Linkerd's CNI plugin (README section 8) installed by hand.
+with Linkerd's CNI plugin ([Linkerd](../README.md#linkerd)) installed by hand.
 
 - `up` passed its extension check: `talosctl get extensions` lists
   `util-linux-tools` 2.42.2, and the host has `/usr/local/bin/nsenter` and

@@ -7,7 +7,7 @@
 # A one-off test node in Azure, made with `az` alone: no gallery, no storage
 # account and no Terraform. The image is uploaded straight into a managed
 # disk. For anything that is meant to last, publish the image and use the
-# Terraform module instead (README sections 6 and 7).
+# Terraform module instead (README, "Use the module").
 #
 # Commands:
 #   ip       Reserve the public address and print it. `up` does this too;
