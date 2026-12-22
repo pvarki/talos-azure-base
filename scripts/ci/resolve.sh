@@ -8,9 +8,7 @@ if [[ "$GITHUB_REPOSITORY" == "$platform" ]]; then
 fi
 
 case "$ARCHITECTURE" in
-  both) architectures='["amd64","arm64"]' ;;
-  amd64) architectures='["amd64"]' ;;
-  arm64) architectures='["arm64"]' ;;
+  both|amd64|arm64) ;;
   *) exit 1 ;;
 esac
 if [[ "$VERSION" =~ ^(.+)-(amd64|arm64)$ ]]; then
@@ -61,7 +59,6 @@ else
 fi
 [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 1
 {
-  echo "architectures=$architectures"
   echo "version=$VERSION"
   echo "head_sha=$HEAD_SHA"
   echo "pr=$PR"

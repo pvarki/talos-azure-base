@@ -47,9 +47,17 @@ cleanup=$(GITHUB_EVENT_NAME=pull_request EVENT_ACTION=closed "$gallery" 3>&1)
 storage blob delete-batch --account-name pvarkitalospreview --source vhds --auth-mode login --pattern pr176/*.vhd' ]] || exit 1
 again=$(PR="" VERSION=2026.08.1 existing='[{"name":"202608.1.2"},{"name":"202608.11.3"}]' "$gallery" cached 3>&1)
 [[ "$again" == *"talos-release --gallery-image-version 202608.1.3 "* ]] || exit 1
-plain=$(PR="" GITHUB_EVENT_NAME=push OFFLINE_DIGEST='' ONLINE_DIGEST='' "$gallery" plain 3>&1)
-[[ "$plain" == *"talos-plain --gallery-image-version $(jq -r .image_version versions.json) "* ]] || exit 1
-[[ "$plain" != *"offline="* && "$plain" != *"online="* && "$plain" == *"base=def module=abc"* ]] || exit 1
+version=$(jq -er .image_version versions.json)
+for arch in amd64 arm64; do
+  definition=talos-plain
+  if [[ "$arch" == arm64 ]]; then definition=talos-plain-arm64; fi
+  plain=$(PR="" ARCH="$arch" GITHUB_EVENT_NAME=push OFFLINE_DIGEST='' ONLINE_DIGEST='' "$gallery" plain 3>&1)
+  [[ "$plain" == *"--file $RUNNER_TEMP/talos/out/azure-$arch.vhd "* ]] || exit 1
+  [[ "$plain" == *"--gallery-image-definition $definition --gallery-image-version $version "* ]] || exit 1
+  [[ "$plain" == *"name=talos-plain-$version-$arch base=def module=abc"* ]] || exit 1
+  [[ "$plain" != *"offline="* && "$plain" != *"online="* ]] || exit 1
+  if PR="" ARCH="$arch" existing="[{\"name\":\"$version\"}]" "$gallery" plain 3>/dev/null; then exit 1; fi
+done
 arm=$(ARCH=arm64 "$gallery" cached 3>&1)
 [[ "$arm" == *"talos-preview-arm64 --gallery-image-version 176.8.2 "*"pvarkitalospreview"*"pr176-arm64/opendefence-cloud-2026.08.1-pr176-arm64-"*"--exclude-from-latest true "* ]] || exit 1
 cleanup=$(ARCH=arm64 GITHUB_EVENT_NAME=pull_request EVENT_ACTION=closed "$gallery" 3>&1)

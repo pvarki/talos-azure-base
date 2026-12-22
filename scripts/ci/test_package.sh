@@ -6,6 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 export GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REPOSITORY=pvarki/talos-azure-base
 export GITHUB_OUTPUT="$tmp/outputs" ARCHITECTURE
 ARCHITECTURE=$(yq '.on.workflow_dispatch.inputs.architecture.default' .github/workflows/publish.yml)
+[[ "$ARCHITECTURE" == both ]] || exit 1
 [[ $(yq '.on.workflow_dispatch.inputs.variant.default' .github/workflows/publish.yml) == cached ]] || exit 1
 export OFFLINE_DIGEST='' ONLINE_DIGEST=''
 export GITHUB_ENV="$tmp/env"
@@ -46,19 +47,18 @@ digests='{}'
 selected() {
   : > "$GITHUB_OUTPUT"
   VERSION=$1 "$resolve"
-  [[ $(cat "$GITHUB_OUTPUT") == "architectures=$2
-version=$expected
+  [[ $(cat "$GITHUB_OUTPUT") == "version=$expected
 head_sha=$sha
-pr=${3:-}
+pr=${2:-}
 digests=$digests" ]] || exit 1
 }
 
 export expected=2026.12.7
-selected '' '["amd64","arm64"]'
+selected ''
 export expected=2026.08.1
-ARCHITECTURE=amd64 selected v2026.08.1 '["amd64"]'
-ARCHITECTURE=arm64 selected "$expected-arm64" '["arm64"]'
-GITHUB_REPOSITORY=pvarki/opendefence-platform GITHUB_REF_NAME=v2026.08.1 selected "$expected" '["amd64","arm64"]'
+ARCHITECTURE=amd64 selected v2026.08.1
+ARCHITECTURE=arm64 selected "$expected-arm64"
+GITHUB_REPOSITORY=pvarki/opendefence-platform GITHUB_REF_NAME=v2026.08.1 selected "$expected"
 if GITHUB_REPOSITORY=pvarki/opendefence-platform GITHUB_REF_NAME=v2026.08.2 VERSION="$expected" "$resolve"; then exit 1; fi
 if ARCHITECTURE=other VERSION='' "$resolve"; then exit 1; fi
 if ARCHITECTURE=amd64 VERSION="$expected-arm64" "$resolve"; then exit 1; fi
@@ -83,9 +83,9 @@ for invalid in '.head="old"' '.version="other"' 'del(.arm64_online)' '.amd64_off
   if record=$(jq "$invalid" <<< "$record") VERSION="$expected" "$resolve"; then exit 1; fi
 done
 if workflow_runs='{"workflow_runs":[]}' VERSION="$expected" "$resolve"; then exit 1; fi
-selected "$expected" '["amd64","arm64"]' 181
-selected "$expected-amd64" '["amd64","arm64"]' 181
-ARCHITECTURE=arm64 selected "$expected" '["arm64"]' 181
+selected "$expected" 181
+selected "$expected-amd64" 181
+ARCHITECTURE=arm64 selected "$expected" 181
 if current='' VERSION="$expected" "$resolve"; then exit 1; fi
 if GITHUB_EVENT_NAME=pull_request VERSION="$expected" "$resolve"; then exit 1; fi
 if VERSION="$expected" scripts/ci/package.sh "$tmp/not-release"; then exit 1; fi

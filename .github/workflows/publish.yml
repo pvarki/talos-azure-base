@@ -11,7 +11,7 @@ on:
         options: [both, plain, cached]
         default: cached
       architecture:
-        description: Cached VHD architectures (plain is always AMD64)
+        description: Architectures for the selected VHDs
         type: choice
         options: [both, amd64, arm64]
         default: both
@@ -49,17 +49,24 @@ jobs:
     if: >-
       github.repository == 'pvarki/talos-azure-base' &&
       (github.event_name == 'push' || inputs.variant == 'plain' || inputs.variant == 'both')
-    name: Publish plain Talos (amd64)
+    strategy: &architectures
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON('{"both":["amd64","arm64"],"amd64":["amd64"],"arm64":["arm64"]}')
+              [inputs.architecture || 'both'] }}
+    name: Publish plain Talos (${{ matrix.arch }})
     environment: talos-release
     runs-on: arc-runner-superheavy
     timeout-minutes: 90
     concurrency:
-      group: talos-release-plain
+      group: talos-release-plain-${{ matrix.arch }}
       queue: max
     permissions:
       contents: read
       id-token: write
     env:
+      ARCH: ${{ matrix.arch }}
       VARIANT: plain
     steps: &publish
       # In a reusable workflow github.sha is the caller's commit.
@@ -120,7 +127,6 @@ jobs:
       actions: read
       contents: read
     outputs:
-      architectures: ${{ steps.select.outputs.architectures }}
       version: ${{ steps.select.outputs.version }}
       head_sha: ${{ steps.select.outputs.head_sha }}
       pr: ${{ steps.select.outputs.pr }}
@@ -136,10 +142,7 @@ jobs:
 
   cached:
     needs: resolve
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: ${{ fromJSON(needs.resolve.outputs.architectures) }}
+    strategy: *architectures
     name: Publish cached Talos (${{ matrix.arch }})
     environment: ${{ needs.resolve.outputs.pr && 'talos-preview' || 'talos-release' }}
     runs-on: arc-runner-superheavy

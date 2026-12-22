@@ -11,7 +11,7 @@ case "$ARCH" in
 esac
 case "$GITHUB_EVENT_NAME" in
   pull_request) [[ "$EVENT_ACTION" == closed && -n "$PR" ]] || exit 1 ;;
-  push) [[ "$1" == plain && "$ARCH" == amd64 ]] || exit 1 ;;
+  push) [[ "$1" == plain ]] || exit 1 ;;
   workflow_dispatch) ;;
   *) exit 1 ;;
 esac
@@ -49,7 +49,7 @@ tags=("base=$TALOS_BASE" "module=$TALOS_MODULE")
 if [[ "$channel" == plain ]]; then
   version=$(jq -er .image_version versions.json)
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-  name="talos-plain-$version-amd64"
+  name="talos-plain-$version-$ARCH"
 else
   [[ "$OFFLINE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$ONLINE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
   name="opendefence-cloud-${VERSION:?}-$ARCH"

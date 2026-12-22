@@ -615,15 +615,15 @@ rest) are pinned by `flake.lock`; `nix flake update` moves them.
 
 ### CI builds
 
-[Publish Talos VHDs](.github/workflows/publish.yml) builds a plain AMD64
-disk on a base release tag matching `versions.json`. A platform release from
-`main` requests cached AMD64 and ARM64 disks. Each build uses the signed
-online and offline package digests for its architecture. Platform PRs
+[Publish Talos VHDs](.github/workflows/publish.yml) builds plain AMD64 and
+ARM64 disks on a base release tag matching `versions.json`. A platform release
+from `main` requests cached disks for both architectures. Each cached build uses
+the signed online and offline package digests for its architecture. Platform PRs
 publish Zarf packages without starting a VHD build.
 
 Manual runs default to `variant=cached` and `architecture=both`. Select
-`amd64` or `arm64` for one cached disk. Choose `variant=plain` for just the
-plain AMD64 disk or `variant=both` to include it alongside the cached disks.
+`amd64` or `arm64` to build for one architecture. Choose `variant=plain` to
+skip Zarf or `variant=both` for plain and cached disks on the selected architectures.
 
 Leave `platform_release` blank for the latest stable release, enter a release
 tag, or paste a Zarf tag from a release or an open platform PR. Both builds
@@ -643,11 +643,12 @@ gh workflow run publish.yml --ref main -f variant=cached -f architecture=both
 gh workflow run publish.yml --ref main -f variant=cached -f architecture=amd64 -f platform_release=v2026.12.7
 gh workflow run publish.yml --ref main -f variant=cached -f architecture=arm64 -f platform_release=2026.12.9-pr181
 gh workflow run publish.yml --ref main -f variant=plain
+gh workflow run publish.yml --ref main -f variant=plain -f architecture=arm64
 ```
 
 | Private gallery definition | Version | Contents |
 | --- | --- | --- |
-| `talos-plain` | `image_version` from this repo | Azure Talos with the pinned system extensions and no IMAGECACHE partition |
+| `talos-plain` and `talos-plain-arm64` | `image_version` from this repo | Azure Talos with the pinned system extensions and no IMAGECACHE partition |
 | `talos-release` and `talos-release-arm64` | YYYYMM.patch.revision | Same OS with locked system images and verified offline package layers |
 | `talos-preview` | PR.run.attempt | Cached platform PR, excluded from latest and removed on merge |
 | `talos-preview-arm64` | PR.run.attempt | Manual ARM64 preview, excluded from latest and cleaned up with the PR |
