@@ -55,19 +55,23 @@
           addons
           ;
       };
-      image = import ./nix/image.nix {
-        inherit
-          pkgs
-          lib
-          versions
-          lock
-          sources
-          manifests
-          userImages
-          testImages
-          extensions
-          ;
-      };
+      image = imageFor "amd64";
+      imageFor =
+        arch:
+        import ./nix/image.nix {
+          inherit arch;
+          inherit
+            pkgs
+            lib
+            versions
+            lock
+            sources
+            manifests
+            userImages
+            testImages
+            extensions
+            ;
+        };
 
       # What `nix run .#lock` has to resolve. It depends on nothing the lock
       # pins, so it still evaluates when the lock is out of date.
@@ -107,6 +111,18 @@
       '';
     in
     {
+      # CI passes either null for plain Talos or a verified Zarf cache directory.
+      lib.ci =
+        arch: input:
+        import ./nix/ci.nix {
+          image = imageFor arch;
+          inherit
+            pkgs
+            lib
+            input
+            ;
+        };
+
       packages.${system} = {
         # The image to publish: result/azure-amd64.vhd, result/images.txt and
         # result/extensions.txt.
@@ -141,7 +157,10 @@
               export FETCH_IMAGE=${./nix/fetch-image.sh}
               export FETCH_ROOTFS=${./nix/fetch-rootfs.sh}
               export FETCH_EXTENSION=${./nix/fetch-extension.sh}
-              exec bash ${./nix/lock.sh} "$@"
+              bash ${./nix/lock.sh} "$@"
+              talosctl=$(nix build .#talosctl --no-link --print-out-paths)
+              export PATH=$talosctl/bin:$PATH
+              exec bash ${./nix/lock-arm64.sh}
             '';
 
         render = app "render" "Write the rendered add-on manifests into the Terraform module" [ ] ''

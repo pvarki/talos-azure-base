@@ -4,3 +4,4 @@ _out/
 .superpowers/
 result
 result-*
+__pycache__/

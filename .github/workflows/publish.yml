@@ -1,126 +1,184 @@
-name: publish
+name: Publish Talos VHDs
 
-# Builds the image and publishes it as gallery image version X.Y.Z, from a
-# vX.Y.Z tag or a manual run. scripts/publish.sh refuses a version that does
-# not equal image_version in versions.json, before uploading anything.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
-      version:
-        description: Version to publish, vX.Y.Z or X.Y.Z; must equal image_version in versions.json
-        required: true
+      variant:
+        description: VHDs to publish
+        type: choice
+        options: [both, plain, cached]
+        default: cached
+      architecture:
+        description: Architectures for the selected VHDs
+        type: choice
+        options: [both, amd64, arm64]
+        default: both
+      platform_release:
+        description: OpenDefence release or Zarf tag (blank for latest stable)
         type: string
+        required: false
+  workflow_call:
+    inputs:
+      platform_release:
+        type: string
+      amd64_offline:
+        type: string
+      amd64_online:
+        type: string
+      arm64_offline:
+        type: string
+      arm64_online:
+        type: string
+    secrets:
+      DOCKERHUB_TOKEN:
+        required: false
+      PLATFORM_ACTIONS_READ_TOKEN:
+        required: false
 
-# One group for every run, so a tag push and a manual run of the same version
-# do not publish at the same time.
-concurrency:
-  group: publish
-  cancel-in-progress: false
+permissions: {}
+
+env:
+  ARCH: amd64
+  PR: ${{ github.event.pull_request.number }}
+  EVENT_ACTION: ${{ github.event.action }}
 
 jobs:
-  publish:
-    runs-on: ubuntu-latest
-    # The federated credential trusts only jobs in this environment. Its
-    # variables are the outputs of infra/image-publishing; see its README.
-    environment: publish
+  plain:
+    if: >-
+      github.repository == 'pvarki/talos-azure-base' &&
+      (github.event_name == 'push' || inputs.variant == 'plain' || inputs.variant == 'both')
+    strategy: &architectures
+      fail-fast: false
+      matrix:
+        arch: >-
+          ${{ fromJSON('{"both":["amd64","arm64"],"amd64":["amd64"],"arm64":["arm64"]}')
+              [inputs.architecture || 'both'] }}
+    name: Publish plain Talos (${{ matrix.arch }})
+    environment: talos-release
+    runs-on: arc-runner-superheavy
+    timeout-minutes: 90
+    concurrency:
+      group: talos-release-plain-${{ matrix.arch }}
+      queue: max
     permissions:
-      id-token: write
       contents: read
+      id-token: write
     env:
-      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
-      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
-      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_STORAGE_CONTAINER }}
-      AZURE_GALLERY_NAME: ${{ vars.AZURE_GALLERY_NAME }}
-      AZURE_IMAGE_DEFINITION: ${{ vars.AZURE_IMAGE_DEFINITION }}
-      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      ARCH: ${{ matrix.arch }}
+      VARIANT: plain
+    steps: &publish
+      # In a reusable workflow github.sha is the caller's commit.
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          repository: pvarki/talos-azure-base
+          ref: ${{ job.workflow_sha }}
           persist-credentials: false
-      # Fail fast on a tag or input that does not match versions.json, before
-      # a full build is spent on it.
-      - name: Check version
+      - name: Check base release tag
+        if: github.repository == 'pvarki/talos-azure-base' && github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(jq -er .image_version versions.json)"
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        if: github.event.action != 'closed'
+        with:
+          cache: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event.action != 'closed'
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and verify the Azure VHD
+        if: github.event.action != 'closed'
+        run: scripts/ci/build.sh "$VARIANT"
+      - id: azure
         env:
-          VERSION: ${{ inputs.version || github.ref_name }}
+          TALOS_GALLERY_ID: ${{ vars.TALOS_GALLERY_ID }}
         run: |
-          expected=$(jq -er .image_version versions.json)
-          if [[ "${VERSION#v}" != "$expected" ]]; then
-            echo "::error::version [$VERSION] does not equal image_version [$expected] in versions.json"
-            exit 1
+          echo "subscription=$(cut -d/ -f3 <<< "$TALOS_GALLERY_ID")" >> "$GITHUB_OUTPUT"
+          if ! command -v az >/dev/null; then
+            export UV_TOOL_BIN_DIR="$RUNNER_TEMP/azure-bin"
+            uv tool install --python 3.12 --prerelease=allow azure-cli==2.94.0
+            echo "$UV_TOOL_BIN_DIR" >> "$GITHUB_PATH"
           fi
-      # A full-size build (about 5 GB of images) peaked at 33 GB for
-      # the Nix store and the build directory; a fresh runner has about 14 GB
-      # free.
-      - name: Free disk space
-        run: |
-          df -h
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost \
-            /usr/local/share/powershell /usr/local/share/chromium /usr/local/julia*
-          docker image prune --all --force >/dev/null
-          df -h
-          avail=$(df --output=avail -BG / | tail -1 | tr -dc 0-9)
-          if ((avail < 35)); then
-            echo "::error::only ${avail} GB free on /, the build needs at least 35 GB"
-            exit 1
-          fi
-      - name: Check tools
-        run: |
-          az version
-          azcopy --version
-
-      # Private registries. The build downloads images inside the Nix
-      # sandbox, which sees no credentials unless they are put where
-      # nix/image.nix looks: a Docker config.json with plain "auths" entries
-      # in /etc/nix/talos-azure-base/registry-auth, made visible to builds
-      # with `extra-sandbox-paths`. docker/login-action writes such a file.
-      # Add one login step per registry, then the copy step, and add
-      #   extra_nix_config: |
-      #     extra-sandbox-paths = /etc/nix/talos-azure-base/registry-auth
-      # to the install-nix-action step below.
-      #
-      # - name: Log in to registry.example.com
-      #   uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-      #   with:
-      #     registry: registry.example.com
-      #     username: ${{ vars.REGISTRY_EXAMPLE_USERNAME }}
-      #     password: ${{ secrets.REGISTRY_EXAMPLE_PASSWORD }}
-      # - name: Hand the registry credentials to the Nix build
-      #   run: |
-      #     sudo install -d -m 755 /etc/nix/talos-azure-base/registry-auth
-      #     sudo install -m 644 ~/.docker/config.json /etc/nix/talos-azure-base/registry-auth/config.json
-
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      # The Talos imager runs in a bubblewrap container inside the Nix build
-      # sandbox, which needs a user namespace. Ubuntu's AppArmor default
-      # denies those to unprivileged processes.
-      - name: Allow user namespaces in the build sandbox
-        run: |
-          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-
-      # Build before logging in to Azure, so the build never holds the
-      # Azure identity.
-      - run: nix build .#vhd -L
-
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      # scripts/publish.sh checks the version too; fail here first, with a
-      # clear error, for anything that is not a plain version. The image is
-      # already built, so this only publishes.
-      - name: Publish
+          client-id: ${{ env.PR && vars.TALOS_PREVIEW_CLIENT_ID || vars.TALOS_RELEASE_CLIENT_ID }}
+          tenant-id: ${{ vars.TALOS_TENANT_ID }}
+          subscription-id: ${{ steps.azure.outputs.subscription }}
+      - name: Update the private gallery
         env:
-          VERSION: ${{ inputs.version || github.ref_name }}
+          TALOS_GALLERY_ID: ${{ vars.TALOS_GALLERY_ID }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ ! "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version [$VERSION] is not vX.Y.Z or X.Y.Z"
-            exit 1
+          scripts/ci/gallery.sh "$VARIANT"
+          if [[ "$EVENT_ACTION" == closed ]]; then
+            ARCH=arm64 scripts/ci/gallery.sh "$VARIANT"
           fi
-          nix run .#publish -- "$VERSION"
+
+  resolve:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      ((github.repository == 'pvarki/talos-azure-base' && (inputs.variant == 'cached' || inputs.variant == 'both')) ||
+       (github.repository == 'pvarki/opendefence-platform' && github.ref_type == 'tag'))
+    name: Select cached images
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      version: ${{ steps.select.outputs.version }}
+      head_sha: ${{ steps.select.outputs.head_sha }}
+      pr: ${{ steps.select.outputs.pr }}
+      digests: ${{ steps.select.outputs.digests }}
+    steps:
+      - *checkout
+      - id: select
+        env:
+          GH_TOKEN: ${{ contains(inputs.platform_release, '-pr') && secrets.PLATFORM_ACTIONS_READ_TOKEN || github.token }}
+          VERSION: ${{ inputs.platform_release }}
+          ARCHITECTURE: ${{ inputs.architecture || 'both' }}
+        run: scripts/ci/resolve.sh
+
+  cached:
+    needs: resolve
+    strategy: *architectures
+    name: Publish cached Talos (${{ matrix.arch }})
+    environment: ${{ needs.resolve.outputs.pr && 'talos-preview' || 'talos-release' }}
+    runs-on: arc-runner-superheavy
+    timeout-minutes: 90
+    concurrency:
+      group: talos-cached-${{ matrix.arch }}
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      HEAD_SHA: ${{ needs.resolve.outputs.head_sha }}
+      PR: ${{ needs.resolve.outputs.pr }}
+      OFFLINE_DIGEST: ${{ fromJSON(needs.resolve.outputs.digests)[format('{0}_offline', matrix.arch)] || inputs[format('{0}_offline', matrix.arch)] }}
+      ONLINE_DIGEST: ${{ fromJSON(needs.resolve.outputs.digests)[format('{0}_online', matrix.arch)] || inputs[format('{0}_online', matrix.arch)] }}
+      VARIANT: cached
+    steps: *publish
+
+  cleanup:
+    if: >-
+      github.repository == 'pvarki/opendefence-platform' && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      github.event.action == 'closed' && github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == 'main'
+    name: Remove Talos previews
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: talos-preview-${{ github.event.pull_request.number }}
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    env:
+      VARIANT: cached
+    steps: *publish
