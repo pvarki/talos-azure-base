@@ -16,7 +16,7 @@ else
   tag="v$VERSION"
   identity=(--certificate-identity-regexp "^https://github[.]com/$platform/[.]github/workflows/release[.]yml@refs/(tags/${tag//./[.]}|heads/main)$")
 fi
-if [[ "$GITHUB_REPOSITORY" == pvarki/talos-azure-base && -z "$OFFLINE_DIGEST" && -z "$ONLINE_DIGEST" ]]; then
+if [[ -z "$PR" && "$GITHUB_REPOSITORY" == pvarki/talos-azure-base && -z "$OFFLINE_DIGEST" && -z "$ONLINE_DIGEST" ]]; then
   OFFLINE_DIGEST=$(zarf tools registry digest "$registry/zarf-offline-full/opendefence-cloud:$VERSION-$ARCH")
   ONLINE_DIGEST=$(zarf tools registry digest "$registry/zarf-online-full/opendefence-cloud:$VERSION-$ARCH")
 fi

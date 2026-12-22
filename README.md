@@ -1,22 +1,13 @@
 # talos-azure-base
 
-A [Talos Linux](https://www.talos.dev) image for Azure with the platform's
-container images already loaded, and a Terraform module that turns a VM made
-from it into a single-node Kubernetes cluster and returns a kubeconfig.
+Build a plain [Talos Linux](https://www.talos.dev) Azure VHD or one with a
+local cache of container images for OpenDefence. The Terraform module
+bootstraps a single-node Kubernetes cluster and returns a kubeconfig.
 
-The cluster offers what a k3s VM offers the platform: `LoadBalancer` services
-on the node's address, a default `local-path` storage class and
-metrics-server. Pods start from the image's cache instead of pulling from
-registries. One git tag pins both the image and the module, so a pipeline
-picks a module ref and the matching image follows.
-
-> **Status.** The image boots and becomes a cluster in a local QEMU VM
-> ([docs/local-vm-test.md](docs/local-vm-test.md)), and it has booted and
-> bootstrapped in Azure as a one-off test node ([Test nodes](#test-nodes)).
-> Publishing to the gallery, the GitHub workflows and the Terraform module
-> against a real node have not run yet.
-> [docs/azure-verification.md](docs/azure-verification.md) is the checklist
-> that proves them; treat your first deployment as a run of it.
+Both images start with a fresh machine configuration. Deploy the signed
+online Zarf package with site settings after bootstrap. The cached image
+can serve matching layers locally and allows upstream pulls on misses.
+See [CI builds](#ci-builds) for the release selector and gallery IDs.
 
 ## Quick start
 
@@ -64,9 +55,9 @@ Talos has no shell and no SSH. If the terms are new, read
   are signed by the cluster CA (`serverTLSBootstrap: true`), and
   kubelet-serving-cert-approver approves them, so metrics-server verifies the
   kubelet without `--kubelet-insecure-tls`.
-- **Pre-loaded images.** Every image in `images.nix`, plus the Kubernetes
-  system and add-on images, is served from the node's image cache. An image
-  that is not there is pulled from its registry as usual.
+- **Pre-loaded images on cached disks.** CI uses the signed Zarf package
+  plus Kubernetes and add-on images. The local Nix build uses `images.nix`.
+  Plain disks pull all images from their registries.
 - **Kata Containers, opt-in.** A pod with `runtimeClassName: kata` runs in
   its own lightweight VM; see [System extensions](#system-extensions) for
   what that needs and costs.
@@ -167,7 +158,7 @@ Outputs:
 | `talosconfig` | yes | `talosctl` client config for the node. |
 | `image_version` | no | Gallery image version that matches this module ref. |
 
-Pick the VM's image as `<gallery_image_definition_id>/versions/${module.talos.image_version}`.
+For the plain image, pick the VM's image as `<gallery_image_definition_id>/versions/${module.talos.image_version}`.
 Azure documents the image definition ID with no version as meaning the
 gallery's latest version. That form is untested here, and with it nothing
 guarantees the image's cache matches the module's add-ons.
@@ -442,9 +433,8 @@ file, so anyone who may use its Nix daemon can read the credentials. That is
 fine on a CI runner that is thrown away after the job. Do not set it up on a
 shared workstation or a long-lived shared runner; lock on your own machine
 instead, or use a binary cache.
-`.github/workflows/publish.yml` has a commented example for CI. **This path
-has not been tried** (it needs root on the build machine); it is on the
-[verification checklist](docs/azure-verification.md#first-publish).
+CI passes only Docker Hub credentials to the disposable Nix builder.
+Zarf reads the public GHCR packages before the Nix build starts.
 
 A Nix binary cache that holds the image downloads avoids all of this: a
 machine that can read the cache never contacts the registry. Such a cache
@@ -623,12 +613,69 @@ rest) are pinned by `flake.lock`; `nix flake update` moves them.
    git push origin vX.Y.Z
    ```
 
-The tag starts `.github/workflows/publish.yml`, which builds the image from
-`images.nix` and publishes gallery image version `X.Y.Z`, uploaded as blob
-`talos-azure-base-X.Y.Z.vhd`. The publish step refuses a tag that does not
-equal `image_version`, and refuses a version that already exists in the
-gallery, before uploading anything. A manual run of the workflow
-(`workflow_dispatch`, input `version`) publishes the same way.
+### CI builds
+
+[Publish Talos VHDs](.github/workflows/publish.yml) builds a plain AMD64
+disk on a base release tag matching `versions.json`. A platform release from
+`main` requests cached AMD64 and ARM64 disks. Each build uses the signed
+online and offline package digests for its architecture. Platform PRs
+publish Zarf packages without starting a VHD build.
+
+Manual runs default to `variant=cached` and `architecture=both`. Select
+`amd64` or `arm64` for one cached disk. Choose `variant=plain` for just the
+plain AMD64 disk or `variant=both` to include it alongside the cached disks.
+
+Leave `platform_release` blank for the latest stable release, enter a release
+tag, or paste a Zarf tag from a release or an open platform PR. Both builds
+use the same version, even if the tag includes an architecture suffix.
+For a single build the suffix must match the selected architecture.
+For older releases that only have AMD64 packages, choose `amd64`.
+
+For a preview, wait for the platform PR workflow to succeed on the current
+commit. The build reads all four digests from that run's `preview.json`.
+If the artifact has expired, run the platform PR workflow again.
+If GitHub denies the artifact download, set the repository secret
+`PLATFORM_ACTIONS_READ_TOKEN` to a token with read access to Actions in
+`pvarki/opendefence-platform` only.
+
+```sh
+gh workflow run publish.yml --ref main -f variant=cached -f architecture=both
+gh workflow run publish.yml --ref main -f variant=cached -f architecture=amd64 -f platform_release=v2026.12.7
+gh workflow run publish.yml --ref main -f variant=cached -f architecture=arm64 -f platform_release=2026.12.9-pr181
+gh workflow run publish.yml --ref main -f variant=plain
+```
+
+| Private gallery definition | Version | Contents |
+| --- | --- | --- |
+| `talos-plain` | `image_version` from this repo | Azure Talos with the pinned system extensions and no IMAGECACHE partition |
+| `talos-release` and `talos-release-arm64` | YYYYMM.patch.revision | Same OS with locked system images and verified offline package layers |
+| `talos-preview` | PR.run.attempt | Cached platform PR, excluded from latest and removed on merge |
+| `talos-preview-arm64` | PR.run.attempt | Manual ARM64 preview, excluded from latest and cleaned up with the PR |
+
+Use the full ID in the job summary. A cached rebuild increments the
+revision. Plain image versions are immutable. Select `cached` to rebuild
+only the platform layers. The `base` tag identifies the builder commit and
+`module` fingerprints the module and version file. Cached versions also
+record the platform commit and both signed OCI digests. The build checks
+the offline package and its image blobs, then verifies every file on disk.
+
+Manual previews and cleanup on merge into `main` use a separate identity.
+A reusable workflow uses the caller's token and runner access.
+Manual builds use public GitHub releases and GHCR packages. No
+cross-repository write token is needed.
+
+The Azure identities and private definitions for this workflow live in
+`terraform-static-infra/talos-gallery`. Set `TALOS_GALLERY_ID`,
+`TALOS_TENANT_ID` and `TALOS_RELEASE_CLIENT_ID` in the `talos-release`
+environment and restrict it to main and release tags.
+For manual previews set the gallery and tenant variables and
+`TALOS_PREVIEW_CLIENT_ID` in the protected `talos-preview` environment.
+Runners need the organisation's Docker Hub login.
+
+### Local publishing
+
+The separate `nix run .#publish` command still uses the local `images.nix`
+list and a separately configured gallery. Keep it separate from CI definitions.
 
 To publish from your own machine instead of CI, run `nix develop` (for `az`
 and `azcopy`), log in with `az login`, set `AZURE_RESOURCE_GROUP`,
@@ -647,7 +694,7 @@ paths worth keeping. The decompressed VHD is cheap to rebuild and large.
 
 ### One-time Azure setup
 
-Publishing needs a storage account, a Compute Gallery with one image
+The local publisher needs a storage account, a Compute Gallery with one image
 definition, and an identity that GitHub Actions logs in as with OIDC (no stored
 secret). `infra/image-publishing` creates them. Apply it once, by hand:
 
@@ -664,7 +711,7 @@ secret). `infra/image-publishing` creates them. Apply it once, by hand:
    also makes sure the apply lands where you expect:
    `export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)`.
    Then run `terraform init && terraform apply` in that directory.
-5. In GitHub, create an environment named `publish` and copy the Terraform
+5. For a separate deployment, create an environment named `publish` and copy the Terraform
    outputs into its variables. The table mapping each output to its variable
    is in the infra README.
 6. In that environment's deployment protection rules, allow only tags matching

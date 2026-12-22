@@ -10,6 +10,19 @@ permissions:
   contents: read
 
 jobs:
+  publish-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c2a87611a18de5b3828c5652fe268e992400cb5c # v4
+        with:
+          cache: false
+      - run: uv run --no-project --python 3.14 python scripts/ci/test_cache.py
+      - run: scripts/ci/test_package.sh
+      - run: scripts/ci/test_gallery.sh
+
   # Everything `nix flake check` covers: the script tests, the committed
   # manifests and lock file being in step with their sources, the machine
   # config patches, and a whole image built from tests/images.nix.

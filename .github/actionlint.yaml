@@ -1,0 +1,13 @@
+# Configuration related to self-hosted runner.
+self-hosted-runner:
+  # Labels of self-hosted runner in array of strings.
+  labels:
+  - arc-runner-superheavy
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+    # GitHub Actions has the `queue` key for a concurrency group, but actionlint 1.7.12 does
+    # not know it yet. Remove this when actionlint accepts the key.
+    - 'unexpected key "queue" for "concurrency" section'
+    # GitHub.com identifies the called workflow revision. actionlint 1.7.12 predates this field.
+    - 'property "workflow_sha" is not defined in object type'
